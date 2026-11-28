@@ -100,7 +100,12 @@ architecture synth of datapath is
     signal fwd_a_e : std_logic_vector(31 downto 0) := (others => '0');
     signal fwd_b_e: std_logic_vector(31 downto 0) := (others => '0');
 
+    signal rd_e_raw: std_logic_vector(4 downto 0) := (others => '0');
+    signal rd_m_raw: std_logic_vector(4 downto 0) := (others => '0');
+    signal rd_w_raw: std_logic_vector(4 downto 0) := (others => '0');
+    
 
+    signal rs1_e_raw: std_logic_vector(4 downto 0) := (others => '0');
 begin
 
     if_id_instr : entity work.pipe_reg
@@ -230,7 +235,7 @@ begin
             en  => '1',
             clr => '0',
             d   => rs1,
-            q   => rs1_e
+            q   => rs1_e_raw
         );
 
     id_ex_rs2 : entity work.pipe_reg
@@ -256,7 +261,7 @@ begin
             en  => '1',
             clr => '0',
             d   => rd_d,
-            q   => rd_e
+            q   => rd_e_raw
         );
 
     ex_mem_alu : entity work.pipe_reg
@@ -293,8 +298,8 @@ begin
             rst => rst,
             en  => '1',
             clr => '0',
-            d   => rd_e,
-            q   => rd_m
+            d   => rd_e_raw,
+            q   => rd_m_raw
         );
 
     ex_mem_res : entity work.pipe_reg
@@ -343,8 +348,8 @@ begin
             rst => rst,
             en  => '1',
             clr => '0',
-            d   => rd_m,
-            q   => rd_w
+            d   => rd_m_raw,
+            q   => rd_w_raw
         );
 
 
@@ -458,7 +463,7 @@ begin
             we  => reg_write,
             ra1 => rs1,
             ra2 => rs2,
-            wa  => rd_w,
+            wa  => rd_w_raw,
             wd  => result_w,
             rd1 => rd1,
             rd2 => rd2
@@ -533,7 +538,7 @@ begin
         );
 
     instr_d      <= instr_d_int;
-    uimm         <= (31 downto 5 => '0') & rs1_e; -- uimm from rs1 field
+    uimm         <= (31 downto 5 => '0') & rs1_e_raw; -- uimm from rs1 field
     write_data   <= write_data_m;       -- store data = rs2
     pc           <= pc_int;
     alu_result   <= alu_result_m;
@@ -543,7 +548,10 @@ begin
 
     rs1_d <= rs1;
     rs2_d <= rs2;
-
-    valid_d <= valid_d_int(0);
+        rd_e <= rd_e_raw;
+        rd_m <= rd_m_raw;
+        rd_w <= rd_w_raw;
+        rs1_e <= rs1_e_raw;
+        valid_d <= valid_d_int(0);
 
 end architecture synth;
