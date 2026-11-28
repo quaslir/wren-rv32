@@ -12,13 +12,16 @@ entity tb_cpu_irq is
         MIN_GAP    : positive := 300;
         MAX_GAP    : positive := 1500;
         N_SW       : natural  := 10;
-        SEED       : positive := 1
+        SEED       : positive := 1;
+        HALT_REPEATS : positive := 3;
+        DRAIN      : natural  := 6
     );
 end entity tb_cpu_irq;
 
 architecture sim of tb_cpu_irq is
     constant T        : time := 10 ns;
     constant HALT_BEQ : std_logic_vector(31 downto 0) := x"00000063";
+    constant HALT_JAL : std_logic_vector(31 downto 0) := x"0000006F";
 
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
@@ -51,6 +54,9 @@ begin
         alias instr    is <<signal dut.instr : std_logic_vector(31 downto 0)>>;
         alias illegal  is <<signal dut.illegal : std_logic>>;
         alias take_irq is <<signal dut.CORE.datapath_inst.csr_inst.take_irq : std_logic>>;
+        alias reg_write is <<signal dut.CORE.datapath_inst.reg_write : std_logic>>;
+        alias rd_w      is <<signal dut.CORE.datapath_inst.rd_w      : std_logic_vector(4 downto 0)>>;
+        alias result_w  is <<signal dut.CORE.datapath_inst.result_w  : std_logic_vector(31 downto 0)>>;
         variable s1      : positive := SEED;
         variable s2      : positive := SEED * 7 + 3;
         variable r       : real;
@@ -66,6 +72,24 @@ begin
         variable got     : integer;
         variable errors  : natural := 0;
         variable first_pulse_cycle : natural := 0;
+        variable last_rd : natural := 0;
+        variable have    : boolean := false;
+        variable halt_pc : unsigned(31 downto 0) := (others => '0');
+        variable prev_pc : std_logic_vector(31 downto 0) := (others => '1');
+        variable n_halt  : natural := 0;
+        variable n_spec  : natural := 0;
+
+        procedure sample is
+        begin
+            if reg_write = '1' and rd_w /= "00000" then
+                last := result_w;
+                last_rd := to_integer(unsigned(rd_w));
+                have := true;
+            end if;
+            if take_irq = '1' then
+                traps := traps + 1;
+            end if;
+        end procedure;
 
         impure function rnd(lo, hi : natural) return natural is
         begin
@@ -81,19 +105,27 @@ begin
         wait for 1 ns;
         gap := rnd(1, MIN_GAP);
         while cycles < MAX_CYCLES loop
-            if instr = HALT_BEQ then
-                halted := true;
-                exit;
+            if is_x(pc) or is_x(instr) then
+                report "undefined pc/instruction: pc=0x" & to_hstring(pc) & " instr=0x" & to_hstring(instr) severity failure;
             end if;
-            if is_x(instr) then
-                report "undefined instruction at pc=0x" & to_hstring(pc) severity failure;
+            if n_halt > 0 and (unsigned(pc) < halt_pc or unsigned(pc) > halt_pc + 8) then
+                n_spec := n_spec + 1;
+                n_halt := 0;
+            end if;
+            if (instr = HALT_BEQ or instr = HALT_JAL) and pc /= prev_pc then
+                if n_halt > 0 and unsigned(pc) = halt_pc then
+                    n_halt := n_halt + 1;
+                else
+                    halt_pc := unsigned(pc);
+                    n_halt := 1;
+                end if;
             end if;
             if illegal = '1' then
-                report "illegal instruction 0x" & to_hstring(instr) & " at pc=0x" & to_hstring(pc) severity failure;
+                report "illegal instruction in EX, fetch pc=0x" & to_hstring(pc) & " after " & integer'image(cycles)
+                    & " cycles" severity failure;
             end if;
-            if take_irq = '1' then
-                traps := traps + 1;
-            end if;
+            sample;
+            prev_pc := pc;
 
             if not started and led(1) = '1' and led(0) = '0' then
                 started := true;
@@ -121,11 +153,22 @@ begin
                 end if;
             end if;
 
-            last := result;
             cycles := cycles + 1;
+            if n_halt >= HALT_REPEATS then
+                halted := true;
+                exit;
+            end if;
             wait until falling_edge(clk);
             wait for 1 ns;
         end loop;
+        for i in 1 to DRAIN loop
+            wait until falling_edge(clk);
+            wait for 1 ns;
+            sample;
+        end loop;
+        if not have then
+            report PROG & ": halt reached before any register write" severity failure;
+        end if;
 
         if not halted then
             report PROG & ": no halt after " & integer'image(MAX_CYCLES) & " cycles, pc=0x" & to_hstring(pc) severity failure;
@@ -148,9 +191,10 @@ begin
             errors := errors + 1;
         end if;
         got := to_integer(signed(last));
-        report PROG & " seed " & integer'image(SEED) & ": " & integer'image(cycles) & " cycles, " & integer'image(pulses) &
-               " button presses, " & integer'image(traps) & " traps, result=" & integer'image(got) & " (0x" &
-               to_hstring(last) & "), expected=" & integer'image(EXPECTED);
+        report PROG & " seed " & integer'image(SEED) & ": halt at pc=0x" & to_hstring(halt_pc) & " after "
+               & integer'image(cycles) & " cycles (" & integer'image(n_spec) & " speculative halt fetches), "
+               & integer'image(pulses) & " button presses, " & integer'image(traps) & " traps, result=x" & integer'image(last_rd)
+               & "=" & integer'image(got) & " (0x" & to_hstring(last) & "), expected=" & integer'image(EXPECTED);
         if got /= EXPECTED then
             report "result mismatch" severity error;
             errors := errors + 1;

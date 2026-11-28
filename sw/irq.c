@@ -62,6 +62,8 @@ static uint32_t sw_phase(void)
     for (uint32_t i = 0; i < N_SW; i++) {
         expect_sw = 1;
         IRQ = IRQ_SET;
+        for (uint32_t t = 0; t < 1000u && expect_sw != 0; t++)
+            ;
         if (expect_sw != 0 || sw_count != i + 1)
             ok = 0;
     }
