@@ -117,7 +117,7 @@ begin
             wait for 1 ns;
             efa := fwd(a1e, am, aw, m, w);
             efb := fwd(a2e, am, aw, m, w);
-            if l = '1' and ae /= "00000" and (a1d = ae or a2d = ae) then st := '1'; else st := '0'; end if;
+            if l = '1' and ae /= "00000" and (a1d = ae or a2d = ae) and ps = "00" then st := '1'; else st := '0'; end if;
             if ps /= "00" then fl := '1'; else fl := '0'; end if;
             n_fa(to_integer(unsigned(efa))) := n_fa(to_integer(unsigned(efa))) + 1;
             n_fb(to_integer(unsigned(efb))) := n_fb(to_integer(unsigned(efb))) + 1;

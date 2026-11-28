@@ -43,7 +43,8 @@ begin
         "00";
     
 
-        lw_stall <= '1' when load_e = '1' and (rd_e = rs1_d or rd_e = rs2_d) and rd_e /= "00000" else '0';
+        lw_stall <= '1' when load_e = '1' and (rd_e = rs1_d or rd_e = rs2_d) and rd_e /= "00000"
+            and br_flush = '0' else '0';
         br_flush <= '0' when pc_src_e = "00" else '1'; 
             
         stall_f <= lw_stall;

@@ -39,10 +39,12 @@ architecture sim of tb_controller is
     signal load_e       : std_logic;
     signal funct3_m     : std_logic_vector(2 downto 0);
     signal result_src_m : std_logic_vector(2 downto 0);
+    signal valid_e      : std_logic;
+    signal funct3_e     : std_logic_vector(2 downto 0);
     signal done         : boolean := false;
 
     type exp_t is record
-        illegal, reg_write, mem_write, branch, jump, jalr, mem_access : std_logic;
+        illegal, reg_write, mem_write, branch, jump, jalr, mem_access, csr_we, mret : std_logic;
         alu_src, alu_src_a : std_logic;
         alu_op     : std_logic_vector(3 downto 0);
         imm_src    : std_logic_vector(2 downto 0);
@@ -51,7 +53,7 @@ architecture sim of tb_controller is
     end record;
 
     constant NONE : exp_t := (illegal => '0', reg_write => '0', mem_write => '0', branch => '0', jump => '0',
-                              jalr => '0', mem_access => '0', alu_src => '0', alu_src_a => '0',
+                              jalr => '0', mem_access => '0', csr_we => '0', mret => '0', alu_src => '0', alu_src_a => '0',
                               alu_op => "0000", imm_src => "000", result_src => "000",
                               uses_alu => false, uses_imm => false);
 
@@ -128,6 +130,11 @@ architecture sim of tb_controller is
                 case f3 is
                     when "001" | "010" | "011" | "101" | "110" | "111" =>
                         e.reg_write := '1'; e.result_src := "100";
+                        if f3(1 downto 0) = "01" or i(19 downto 15) /= "00000" then
+                            e.csr_we := '1';
+                        end if;
+                    when "000" =>
+                        if i = x"30200073" then e.mret := '1'; else e.illegal := '1'; end if;
                     when others =>
                         e.illegal := '1';
                 end case;
@@ -165,7 +172,9 @@ begin
             mret         => mret,
             load_e       => load_e,
             funct3_m     => funct3_m,
-            result_src_m => result_src_m
+            result_src_m => result_src_m,
+            valid_e      => valid_e,
+            funct3_e     => funct3_e
         );
 
     stim : process
@@ -175,6 +184,7 @@ begin
         variable r   : real;
         variable st_e, st_m, st_w : stage_t := BUBBLE;
         variable n_flush, n_bub, n_mis, n_taken, n_ld, n_st, n_ill, n_rst : natural := 0;
+        variable n_irq, n_mret, n_cwe, n_irq_mret, n_irq_mis : natural := 0;
 
         impure function rnd(n : positive) return natural is
         begin
@@ -189,6 +199,11 @@ begin
                 if rnd(2) = 1 then x(k) := '1'; else x(k) := '0'; end if;
             end loop;
             return x;
+        end function;
+
+        impure function rnd_ti return std_logic is
+        begin
+            if rnd(8) = 0 then return '1'; else return '0'; end if;
         end function;
 
         procedure chk(ok : boolean; stage, what : string) is
@@ -228,7 +243,7 @@ begin
         end function;
 
         procedure step(x : std_logic_vector(31 downto 0); v, z : std_logic; a : std_logic_vector(1 downto 0);
-                       fe, do_rst : std_logic) is
+                       fe, do_rst, ti : std_logic) is
             variable d     : exp_t;
             variable mis_e : std_logic;
             variable tk    : std_logic;
@@ -240,7 +255,7 @@ begin
             addr_lo <= a;
             flush_e <= fe;
             rst     <= do_rst;
-            take_irq <= '0';
+            take_irq <= ti;
             wait for 2 ns;
             cycles := cycles + 1;
 
@@ -250,18 +265,40 @@ begin
             end if;
 
             mis_e := calc_mis(st_e, a);
+            if ti = '1' then n_irq := n_irq + 1; end if;
             if st_e.bubble then
                 n_bub := n_bub + 1;
                 bit_chk(load_e, '0', "E bubble", "load_e");
                 bit_chk(illegal, '0', "E bubble", "illegal");
                 bit_chk(misaligned, '0', "E bubble", "misaligned");
-                vec_chk(pc_src, "00", "E bubble", "pc_src");
+                bit_chk(valid_e, '0', "E bubble", "valid_e");
+                bit_chk(csr_we, '0', "E bubble", "csr_we");
+                bit_chk(mret, '0', "E bubble", "mret");
+                if ti = '1' then ep := "10"; else ep := "00"; end if;
+                vec_chk(pc_src, ep, "E bubble", "pc_src");
             else
                 tk := (st_e.e.branch and (st_e.f3(2) xor z xor st_e.f3(0))) or st_e.e.jump;
-                if tk = '1' then ep := "01"; n_taken := n_taken + 1; else ep := "00"; end if;
+                if ti = '1' then
+                    ep := "10";
+                    if st_e.e.mret = '1' then n_irq_mret := n_irq_mret + 1; end if;
+                    if mis_e = '1' then n_irq_mis := n_irq_mis + 1; end if;
+                elsif st_e.e.mret = '1' then
+                    ep := "11";
+                    n_mret := n_mret + 1;
+                elsif tk = '1' then
+                    ep := "01";
+                    n_taken := n_taken + 1;
+                else
+                    ep := "00";
+                end if;
                 vec_chk(pc_src, ep, "E", "pc_src");
-                bit_chk(illegal, st_e.e.illegal and st_e.valid, "E", "illegal");
-                bit_chk(misaligned, mis_e, "E", "misaligned");
+                bit_chk(illegal, st_e.e.illegal and st_e.valid and not ti, "E", "illegal");
+                bit_chk(misaligned, mis_e and not ti, "E", "misaligned");
+                bit_chk(valid_e, st_e.valid, "E", "valid_e");
+                vec_chk(funct3_e, st_e.f3, "E", "funct3_e");
+                bit_chk(csr_we, st_e.e.csr_we and not ti, "E", "csr_we");
+                bit_chk(mret, st_e.e.mret and not ti, "E", "mret");
+                if st_e.e.csr_we = '1' and ti = '0' then n_cwe := n_cwe + 1; end if;
                 bit_chk(load_e, st_e.e.mem_access and st_e.e.reg_write, "E", "load_e");
                 if st_e.e.reg_write = '1' then
                     vec_chk(result_src, st_e.e.result_src, "E", "result_src");
@@ -308,8 +345,12 @@ begin
                 st_e := BUBBLE;
             else
                 st_w := st_m;
-                st_m := st_e;
-                st_m.mis := mis_e;
+                if ti = '1' then
+                    st_m := BUBBLE;
+                else
+                    st_m := st_e;
+                    st_m.mis := mis_e;
+                end if;
                 if fe = '1' then
                     n_flush := n_flush + 1;
                     st_e := BUBBLE;
@@ -328,8 +369,8 @@ begin
         rst <= '1';
         wait until rising_edge(clk);
         wait for 1 ns;
-        step(x"00000000", '0', '0', "00", '0', '1');
-        step(x"00000000", '0', '0', "00", '0', '1');
+        step(x"00000000", '0', '0', "00", '0', '1', '0');
+        step(x"00000000", '0', '0', "00", '0', '1', '0');
 
         for op in 0 to 127 loop
             for f3 in 0 to 7 loop
@@ -338,11 +379,17 @@ begin
                     v(6 downto 0) := std_logic_vector(to_unsigned(op, 7));
                     v(14 downto 12) := std_logic_vector(to_unsigned(f3, 3));
                     v(31 downto 25) := F7S(fi);
-                    if v = x"30200073" then v(20) := '0'; end if;
                     if rnd(8) = 0 then fe := '1'; else fe := '0'; end if;
-                    step(v, '1', rnd_slv(1)(0), rnd_slv(2), fe, '0');
+                    step(v, '1', rnd_slv(1)(0), rnd_slv(2), fe, '0', rnd_ti);
                 end loop;
             end loop;
+        end loop;
+
+        for k in 0 to 63 loop
+            step(x"30200073", '1', std_logic(to_unsigned(k, 6)(0)), std_logic_vector(to_unsigned(k, 6)(2 downto 1)),
+                 std_logic(to_unsigned(k, 6)(3)), '0', std_logic(to_unsigned(k, 6)(4)));
+            step(x"00002003", '1', '0', std_logic_vector(to_unsigned(k, 6)(2 downto 1)), '0', '0', std_logic(to_unsigned(k, 6)(5)));
+            step(x"30501073", '1', '0', "00", '0', '0', std_logic(to_unsigned(k, 6)(5)));
         end loop;
 
         for n in 1 to N_RANDOM loop
@@ -352,27 +399,29 @@ begin
                     when 0 => v(6 downto 0) := "1100011";
                     when 1 => v(6 downto 0) := "0000011";
                     when 2 => v(6 downto 0) := "0100011";
-                    when 3 => v(6 downto 0) := "1101111";
+                    when 3 => if rnd(2) = 0 then v(6 downto 0) := "1101111"; else v(6 downto 0) := "1110011"; end if;
                     when 4 => v(6 downto 0) := "1100111"; v(14 downto 12) := "000";
                     when 5 => v(6 downto 0) := "0110011"; v(31 downto 25) := "0000000";
                     when 6 => v(6 downto 0) := "0010011";
                     when others => v(6 downto 0) := "0110111";
                 end case;
             end if;
-            if v = x"30200073" then v(20) := '0'; end if;
+            if rnd(40) = 0 then v := x"30200073"; end if;
             if rnd(6) = 0 then fe := '1'; else fe := '0'; end if;
             if rnd(10) = 0 then
-                step(x"00000000", '0', rnd_slv(1)(0), rnd_slv(2), fe, '0');
+                step(x"00000000", '0', rnd_slv(1)(0), rnd_slv(2), fe, '0', rnd_ti);
             elsif rnd(400) = 0 then
-                step(v, '1', rnd_slv(1)(0), rnd_slv(2), '0', '1');
+                step(v, '1', rnd_slv(1)(0), rnd_slv(2), '0', '1', '0');
             else
-                step(v, '1', rnd_slv(1)(0), rnd_slv(2), fe, '0');
+                step(v, '1', rnd_slv(1)(0), rnd_slv(2), fe, '0', rnd_ti);
             end if;
         end loop;
 
         report "tb_controller: " & integer'image(cycles) & " cycles, flush_e " & integer'image(n_flush) & ", E bubbles " & integer'image(n_bub)
             & ", taken " & integer'image(n_taken) & ", misaligned " & integer'image(n_mis) & ", loads in M " & integer'image(n_ld)
-            & ", stores in M " & integer'image(n_st) & ", illegal " & integer'image(n_ill) & ", resets " & integer'image(n_rst) severity note;
+            & ", stores in M " & integer'image(n_st) & ", illegal " & integer'image(n_ill) & ", resets " & integer'image(n_rst)
+            & ", take_irq " & integer'image(n_irq) & " (on mret " & integer'image(n_irq_mret) & ", on misaligned " & integer'image(n_irq_mis)
+            & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe) severity note;
         if errors = 0 then
             report "tb_controller: PASS (" & integer'image(checks) & " checks)" severity note;
         else

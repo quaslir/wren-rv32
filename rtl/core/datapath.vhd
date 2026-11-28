@@ -24,6 +24,8 @@ entity datapath is
         stall_f      : in  std_logic;
         stall_d      : in  std_logic;
         flush_d      : in  std_logic;
+        valid_e: in std_logic; 
+        funct3_e: in std_logic_vector(2 downto 0);
         result_src_m : in  std_logic_vector(2 downto 0);
         alu_result   : out std_logic_vector(31 downto 0);
         alu_result_e : out std_logic_vector(31 downto 0);
@@ -508,7 +510,7 @@ begin
         port map(
             d0  => fwd_a_e,
             d1  => uimm,
-            sel => instr_f(14),
+            sel => funct3_e(2),
             y   => csr_src
         );
 
@@ -518,12 +520,12 @@ begin
             clk      => clk,
             rst      => rst,
             we       => csr_we,
-            addr     => instr_f(31 downto 20),
-            op       => instr_f(13 downto 12),
+            addr     => imm_e(11 downto 0),
+            op       => funct3_e(1 downto 0),
             src      => csr_src,
-            irq      => irq,
+            irq      => irq and valid_e,
             mret     => mret,
-            pc       => pc_int,
+            pc       => pc_e,
             rdata    => rdata,
             mtvec    => mtvec,
             mepc     => mepc,
@@ -531,7 +533,7 @@ begin
         );
 
     instr_d      <= instr_d_int;
-    uimm         <= (31 downto 5 => '0') & instr_f(19 downto 15); -- uimm from rs1 field
+    uimm         <= (31 downto 5 => '0') & rs1_e; -- uimm from rs1 field
     write_data   <= write_data_m;       -- store data = rs2
     pc           <= pc_int;
     alu_result   <= alu_result_m;

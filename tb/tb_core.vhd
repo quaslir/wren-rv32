@@ -10,7 +10,11 @@ entity tb_core is
         SEED1         : positive := 5;
         SEED2         : positive := 77;
         MEM_DEPTH     : positive := 64;
-        CHECK_ILLEGAL : boolean  := false
+        CHECK_ILLEGAL : boolean  := true;
+        CSR           : boolean  := true;
+        INTERRUPTS    : boolean  := true;
+        IRQ_GAP_MIN   : positive := 20;
+        IRQ_GAP_MAX   : positive := 100
     );
 end entity tb_core;
 
@@ -52,6 +56,12 @@ architecture sim of tb_core is
     constant OP_JR  : std_logic_vector(6 downto 0) := "1100111";
     constant OP_LUI : std_logic_vector(6 downto 0) := "0110111";
     constant OP_AUI : std_logic_vector(6 downto 0) := "0010111";
+    constant OP_SYS : std_logic_vector(6 downto 0) := "1110011";
+    constant MRET   : std_logic_vector(31 downto 0) := x"30200073";
+    constant USE_IRQ : boolean := INTERRUPTS and STAGE >= 4;
+    constant HADDR  : natural := 4 * (minimum(MEM_DEPTH, 511) - 3);
+    constant GAP_LO : positive := maximum(IRQ_GAP_MIN, 24);
+    constant GAP_HI : positive := maximum(IRQ_GAP_MAX, GAP_LO);
 
     type f3_arr_t is array (natural range <>) of std_logic_vector(2 downto 0);
     constant I_F3 : f3_arr_t := ("000", "010", "011", "100", "110", "111");
@@ -169,6 +179,11 @@ architecture sim of tb_core is
         return std_logic_vector(to_unsigned(imm20, 20)) & r5(rd) & op;
     end function;
 
+    function enc_csr(addr : natural; src : natural; f3 : std_logic_vector(2 downto 0); rd : natural) return std_logic_vector is
+    begin
+        return std_logic_vector(to_unsigned(addr, 12)) & r5(src) & f3 & r5(rd) & OP_SYS;
+    end function;
+
     function enc_b(imm : integer; rs2, rs1 : natural; f3 : std_logic_vector(2 downto 0)) return std_logic_vector is
         variable u : std_logic_vector(12 downto 0) := std_logic_vector(to_signed(imm, 13));
     begin
@@ -207,6 +222,11 @@ begin
     clk <= not clk after CLK_PERIOD / 2 when not done;
 
     stim : process
+        alias take_irq is <<signal dut.take_irq : std_logic>>;
+        alias pc_e     is <<signal dut.datapath_inst.pc_e : std_logic_vector(31 downto 0)>>;
+        alias reg_write_w is <<signal dut.datapath_inst.reg_write : std_logic>>;
+        alias rd_w        is <<signal dut.datapath_inst.rd_w : std_logic_vector(4 downto 0)>>;
+        alias result_w    is <<signal dut.datapath_inst.result_w : std_logic_vector(31 downto 0)>>;
         variable s1      : positive := SEED1;
         variable s2      : positive := SEED2;
         variable r       : real;
@@ -216,24 +236,41 @@ begin
         variable fix_tgt : nat_arr_t;
         variable n_fix   : natural := 0;
         variable idx     : natural := 0;
-        variable body_end, prog_len : natural;
+        variable body_end, prog_len, dump_start : natural := 0;
         variable xr      : regs_t := (others => (others => '0'));
         variable mem, dm : mem_t := (others => (others => '0'));
-        variable tr_addr, tr_data : imem_t;
-        variable tr_be   : be_arr_t;
-        variable n_tr, tidx, n_extra : natural := 0;
-        variable n_exec, n_lu, n_taken, n_mis, n_ld, n_st, n_br, n_jmp : natural := 0;
+        variable c_mie, c_mpie, c_meie : std_logic := '0';
+        variable c_mtvec, c_mepc, c_mcause : std_logic_vector(31 downto 0) := (others => '0');
+        variable st_ok   : boolean := false;
+        variable ev_reg  : boolean := false;
+        variable ev_rd   : natural := 0;
+        variable ev_val  : std_logic_vector(31 downto 0);
+        variable n_rw    : natural := 0;
+        variable st_addr, st_data : std_logic_vector(31 downto 0);
+        variable st_be   : std_logic_vector(3 downto 0);
+        variable n_tr, n_extra : natural := 0;
+        variable n_exec, n_lu, n_taken, n_mis, n_ld, n_st, n_br, n_jmp, n_csr : natural := 0;
+        variable n_trap_dut, n_trap_iss : natural := 0;
+        variable pend    : boolean := false;
+        variable pend_pc : unsigned(31 downto 0) := (others => '0');
+        variable gap     : natural := 0;
+        variable irq_stop : boolean := not USE_IRQ;
         variable i_pc    : unsigned(31 downto 0);
         variable err, cyc, end_cyc, drain, n_dut_mis, n_dut_ill, exp_cyc, limit : natural := 0;
         variable reached : boolean := false;
         variable k, p, t, odd : natural;
-        variable w, ln   : std_logic_vector(31 downto 0);
+        variable w       : std_logic_vector(31 downto 0);
         variable a, b    : natural;
 
         impure function rnd(n : positive) return natural is
         begin
             uniform(s1, s2, r);
             return integer(trunc(r * real(n))) mod n;
+        end function;
+
+        impure function rnd_any return natural is
+        begin
+            if USE_IRQ then return 1 + rnd(30); else return 1 + rnd(31); end if;
         end function;
 
         impure function rnd_reg return natural is
@@ -245,7 +282,7 @@ begin
             elsif c <= 5 then
                 return 1 + rnd(4);
             else
-                return 1 + rnd(31);
+                return rnd_any;
             end if;
         end function;
 
@@ -317,7 +354,7 @@ begin
             variable ra, rb : natural;
         begin
             ra := 1 + rnd(4);
-            rb := 1 + rnd(31);
+            rb := rnd_any;
             case rnd(6) is
                 when 0 =>
                     emit(enc_i(4 * rnd(MEM_W) + rnd(4), 0, "000", ra));
@@ -351,8 +388,80 @@ begin
             end case;
         end procedure;
 
+        impure function rnd_csr_f3 return std_logic_vector is
+        begin
+            case rnd(6) is
+                when 0 => return "001";
+                when 1 => return "010";
+                when 2 => return "011";
+                when 3 => return "101";
+                when 4 => return "110";
+                when others => return "111";
+            end case;
+        end function;
+
+        impure function rnd_unknown_csr return natural is
+            variable c : natural;
+        begin
+            loop
+                c := rnd(4096);
+                exit when c /= 16#300# and c /= 16#304# and c /= 16#305# and c /= 16#341# and c /= 16#342# and c /= 16#344#;
+            end loop;
+            return c;
+        end function;
+
+        procedure gen_csr is
+            variable ra, rb : natural;
+        begin
+            ra := 1 + rnd(4);
+            rb := rnd_reg;
+            case rnd(10) is
+                when 0 | 1 | 2 =>
+                    emit(enc_csr(16#300#, 8, "110", rb));
+                when 3 =>
+                    emit(enc_csr(16#300#, rnd_reg, rnd_csr_f3, rb));
+                when 4 =>
+                    emit(enc_csr(16#341#, rnd_reg, rnd_csr_f3, rb));
+                when 5 =>
+                    emit(enc_csr(16#342#, rnd_reg, rnd_csr_f3, rb));
+                when 6 =>
+                    case rnd(5) is
+                        when 0 => emit(enc_csr(16#300#, 0, "010", rb));
+                        when 1 => emit(enc_csr(16#304#, 0, "010", rb));
+                        when 2 => emit(enc_csr(16#305#, 0, "011", rb));
+                        when 3 => emit(enc_csr(16#341#, 0, "110", rb));
+                        when others => emit(enc_csr(16#342#, 0, "111", rb));
+                    end case;
+                when 7 =>
+                    emit(enc_csr(rnd_unknown_csr, rnd_reg, rnd_csr_f3, rb));
+                when 8 =>
+                    emit(enc_i(rnd(4096) - 2048, 0, "000", ra));
+                    emit(enc_csr(16#342#, ra, "001", rb));
+                    emit(enc_csr(16#342#, 0, "010", ra));
+                    emit(enc_s(4 * rnd(MEM_W), ra, 0, "010"));
+                when others =>
+                    emit(enc_csr(16#300#, 8, "111", 0));
+                    gen_alu;
+                    emit(enc_csr(16#300#, 8, "110", rb));
+            end case;
+        end procedure;
+
+        impure function csr_read(addr : std_logic_vector(11 downto 0)) return std_logic_vector is
+            variable v : std_logic_vector(31 downto 0) := (others => '0');
+        begin
+            case addr is
+                when x"300" => v(3) := c_mie; v(7) := c_mpie;
+                when x"304" => v(11) := c_meie;
+                when x"305" => v := c_mtvec;
+                when x"341" => v := c_mepc;
+                when x"342" => v := c_mcause;
+                when others => null;
+            end case;
+            return v;
+        end function;
+
         procedure exec_one is
-            variable v, imm, ad, res, tg : std_logic_vector(31 downto 0);
+            variable v, imm, ad, res, tg, old, src, nv : std_logic_vector(31 downto 0);
             variable op7 : std_logic_vector(6 downto 0);
             variable fn3 : std_logic_vector(2 downto 0);
             variable q1, q2, d : natural;
@@ -418,9 +527,10 @@ begin
                 else
                     bb := ref_be(fn3, ad(1 downto 0));
                     lz := ref_lanes(fn3, xr(q2));
-                    tr_addr(n_tr) := ad;
-                    tr_be(n_tr)   := bb;
-                    tr_data(n_tr) := lz;
+                    st_ok   := true;
+                    st_addr := ad;
+                    st_be   := bb;
+                    st_data := lz;
                     n_tr := n_tr + 1;
                     if word_of(ad) < MEM_DEPTH then
                         for i in 0 to 3 loop
@@ -461,13 +571,86 @@ begin
                 wr  := true;
                 nx  := unsigned(tg);
                 n_taken := n_taken + 1;
+            elsif v = MRET then
+                c_mie  := c_mpie;
+                c_mpie := '1';
+                nx := unsigned(c_mepc);
+                n_taken := n_taken + 1;
+            elsif op7 = OP_SYS then
+                n_csr := n_csr + 1;
+                old := csr_read(v(31 downto 20));
+                if fn3(2) = '1' then
+                    src := (31 downto 5 => '0') & v(19 downto 15);
+                else
+                    src := xr(q1);
+                end if;
+                case fn3(1 downto 0) is
+                    when "01"   => nv := src;
+                    when "10"   => nv := old or src;
+                    when others => nv := old and not src;
+                end case;
+                if fn3(1 downto 0) = "01" or q1 /= 0 then
+                    case v(31 downto 20) is
+                        when x"300" => c_mie := nv(3); c_mpie := nv(7);
+                        when x"304" => c_meie := nv(11);
+                        when x"305" => c_mtvec := nv(31 downto 2) & "00";
+                        when x"341" => c_mepc := nv(31 downto 2) & "00";
+                        when x"342" => c_mcause := nv;
+                        when others => null;
+                    end case;
+                end if;
+                res := old;
+                wr  := true;
             end if;
             if wr and d /= 0 then
                 xr(d) := res;
+                ev_reg := true;
+                ev_rd  := d;
+                ev_val := res;
             end if;
             i_pc := nx;
         end procedure;
+
+        procedure iss_step is
+        begin
+            if pend and i_pc = pend_pc then
+                if c_mie /= '1' or c_meie /= '1' then
+                    fail("interrupt taken at pc=0x" & to_hstring(pend_pc) & " but ISS has MIE=" & std_logic'image(c_mie)
+                         & " MEIE=" & std_logic'image(c_meie));
+                end if;
+                c_mepc   := std_logic_vector(i_pc(31 downto 2)) & "00";
+                c_mcause := x"8000000B";
+                c_mpie   := c_mie;
+                c_mie    := '0';
+                i_pc     := unsigned(c_mtvec);
+                pend     := false;
+                n_trap_iss := n_trap_iss + 1;
+            else
+                exec_one;
+            end if;
+            assert n_exec < 8 * IMEM_WORDS report "tb_core: ISS does not terminate" severity failure;
+        end procedure;
+
+        procedure iss_next_event is
+        begin
+            st_ok := false;
+            ev_reg := false;
+            while not st_ok and not ev_reg loop
+                exit when i_pc >= to_unsigned(4 * prog_len, 32) and not (pend and i_pc = pend_pc);
+                iss_step;
+            end loop;
+        end procedure;
     begin
+        if USE_IRQ then
+            emit(enc_j(32, 0));
+            emit(enc_csr(16#341#, 0, "010", 31));
+            emit(enc_s(HADDR, 31, 0, "010"));
+            emit(enc_csr(16#342#, 0, "010", 31));
+            emit(enc_s(HADDR + 4, 31, 0, "010"));
+            emit(enc_csr(16#300#, 0, "010", 31));
+            emit(enc_s(HADDR + 8, 31, 0, "010"));
+            emit(MRET);
+        end if;
         for i in 1 to 31 loop
             emit(enc_u(rnd(1048576), i, OP_LUI));
             emit(enc_i(rnd(4096) - 2048, i, "000", i));
@@ -475,24 +658,33 @@ begin
         for i in 0 to MEM_W - 1 loop
             emit(enc_s(4 * i, 1 + rnd(31), 0, "010"));
         end loop;
+        if USE_IRQ then
+            emit(enc_i(4, 0, "000", 31));
+            emit(enc_csr(16#305#, 31, "001", 0));
+            emit(enc_i(-2048, 0, "000", 31));
+            emit(enc_csr(16#304#, 31, "001", 0));
+            emit(enc_csr(16#300#, 8, "110", 0));
+        end if;
 
         body_end := idx + N_BODY;
         while idx + 16 < body_end loop
             k := rnd(100);
-            if k < 30 then
+            if k < 28 then
                 gen_alu;
-            elsif k < 36 then
+            elsif k < 33 then
                 if rnd(2) = 0 then
                     emit(enc_u(rnd(1048576), rnd_reg, OP_LUI));
                 else
                     emit(enc_u(rnd(1048576), rnd_reg, OP_AUI));
                 end if;
-            elsif k < 50 then
+            elsif k < 46 then
                 gen_mem(true);
-            elsif k < 62 then
+            elsif k < 57 then
                 gen_mem(false);
-            elsif k < 72 then
+            elsif k < 66 then
                 gen_pattern;
+            elsif k < 72 then
+                if CSR then gen_csr; else gen_alu; end if;
             elsif STAGE >= 4 and k < 88 then
                 a := rnd_reg;
                 if rnd(2) = 1 then b := a; else b := rnd_reg; end if;
@@ -506,7 +698,7 @@ begin
                 n_fix := n_fix + 1;
                 if rnd(3) = 0 then emit(enc_j(4, 0)); else emit(enc_j(4, rnd_reg)); end if;
             elsif STAGE >= 4 then
-                a := 1 + rnd(31);
+                a := rnd_any;
                 emit(enc_u(0, a, OP_AUI));
                 fix_pos(n_fix) := idx;
                 fix_tgt(n_fix) := idx + 1 + rnd(8);
@@ -539,21 +731,18 @@ begin
             end if;
         end loop;
 
+        dump_start := idx;
         for i in 1 to 31 loop
             emit(enc_s(4 * ((i - 1) mod MEM_W), i, 0, "010"));
         end loop;
         prog_len := idx;
-
+        limit := 40 * prog_len + 10000;
         i_pc := (others => '0');
-        while i_pc < to_unsigned(4 * prog_len, 32) loop
-            exec_one;
-            assert n_exec < 4 * IMEM_WORDS report "tb_core: ISS does not terminate" severity failure;
-        end loop;
-        exp_cyc := n_exec + n_lu + 2 * n_taken;
-        limit   := 2 * exp_cyc + 1000;
+        gap := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
 
         imem <= prog;
         rst  <= '1';
+        irq  <= '0';
         wait until rising_edge(clk);
         wait until rising_edge(clk);
         wait until falling_edge(clk);
@@ -562,24 +751,40 @@ begin
         loop
             wait until rising_edge(clk);
             cyc := cyc + 1;
+            if reg_write_w = '1' and rd_w /= "00000" then
+                n_rw := n_rw + 1;
+                iss_next_event;
+                if st_ok then
+                    fail("register write x" & integer'image(to_integer(unsigned(rd_w))) & "=0x" & to_hstring(result_w)
+                         & ", but next in program order is store #" & integer'image(n_tr - 1) & " addr=0x" & to_hstring(st_addr));
+                elsif not ev_reg then
+                    fail("extra register write x" & integer'image(to_integer(unsigned(rd_w))) & "=0x" & to_hstring(result_w));
+                elsif to_integer(unsigned(rd_w)) /= ev_rd or result_w /= ev_val then
+                    fail("register write #" & integer'image(n_rw) & " got x" & integer'image(to_integer(unsigned(rd_w))) & "=0x"
+                         & to_hstring(result_w) & " expected x" & integer'image(ev_rd) & "=0x" & to_hstring(ev_val));
+                end if;
+            end if;
             if mem_write = '1' then
-                if tidx >= n_tr then
+                iss_next_event;
+                if ev_reg then
+                    fail("store addr=0x" & to_hstring(alu_result) & ", but next in program order is register write x"
+                         & integer'image(ev_rd) & "=0x" & to_hstring(ev_val));
+                elsif not st_ok then
                     n_extra := n_extra + 1;
                     fail("extra store addr=0x" & to_hstring(alu_result) & " be=" & to_string(be) & " data=0x" & to_hstring(write_data));
                 else
-                    if alu_result /= tr_addr(tidx) then
-                        fail("store #" & integer'image(tidx) & " addr got=0x" & to_hstring(alu_result) & " expected=0x" & to_hstring(tr_addr(tidx)));
+                    if alu_result /= st_addr then
+                        fail("store #" & integer'image(n_tr - 1) & " addr got=0x" & to_hstring(alu_result) & " expected=0x" & to_hstring(st_addr));
                     end if;
-                    if be /= tr_be(tidx) then
-                        fail("store #" & integer'image(tidx) & " be got=" & to_string(be) & " expected=" & to_string(tr_be(tidx)));
+                    if be /= st_be then
+                        fail("store #" & integer'image(n_tr - 1) & " be got=" & to_string(be) & " expected=" & to_string(st_be));
                     end if;
                     for i in 0 to 3 loop
-                        if tr_be(tidx)(i) = '1' and write_data(8 * i + 7 downto 8 * i) /= tr_data(tidx)(8 * i + 7 downto 8 * i) then
-                            fail("store #" & integer'image(tidx) & " addr=0x" & to_hstring(tr_addr(tidx)) & " lane " & integer'image(i)
-                                 & " data got=0x" & to_hstring(write_data) & " expected=0x" & to_hstring(tr_data(tidx)));
+                        if st_be(i) = '1' and write_data(8 * i + 7 downto 8 * i) /= st_data(8 * i + 7 downto 8 * i) then
+                            fail("store #" & integer'image(n_tr - 1) & " addr=0x" & to_hstring(st_addr) & " lane " & integer'image(i)
+                                 & " data got=0x" & to_hstring(write_data) & " expected=0x" & to_hstring(st_data));
                         end if;
                     end loop;
-                    tidx := tidx + 1;
                 end if;
                 if word_of(alu_result) < MEM_DEPTH then
                     for i in 0 to 3 loop
@@ -592,11 +797,41 @@ begin
             elsif mem_write /= '0' then
                 fail("mem_write=" & std_logic'image(mem_write));
             end if;
+            if take_irq = '1' then
+                n_trap_dut := n_trap_dut + 1;
+                if irq /= '1' then
+                    fail("take_irq=1 while irq=0");
+                end if;
+                if pend then
+                    fail("second interrupt at pc_e=0x" & to_hstring(pc_e) & " before the one at 0x" & to_hstring(pend_pc) & " reached the handler");
+                end if;
+                pend := true;
+                pend_pc := unsigned(pc_e);
+                irq <= '0';
+                gap := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
+            elsif take_irq /= '0' then
+                fail("take_irq=" & std_logic'image(take_irq));
+            end if;
+            if not irq_stop and not is_x(pc) and unsigned(pc) >= to_unsigned(4 * dump_start, 32) then
+                irq_stop := true;
+            end if;
+            if irq_stop then
+                irq <= '0';
+            elsif irq = '0' and take_irq /= '1' then
+                if gap = 0 then
+                    irq <= '1';
+                else
+                    gap := gap - 1;
+                end if;
+            end if;
             if misaligned = '1' then
                 n_dut_mis := n_dut_mis + 1;
             end if;
             if illegal = '1' then
                 n_dut_ill := n_dut_ill + 1;
+                if CHECK_ILLEGAL and n_dut_ill <= 3 then
+                    fail("illegal=1, fetch pc=0x" & to_hstring(pc));
+                end if;
             end if;
             if not reached and not is_x(pc) and unsigned(pc) >= to_unsigned(4 * prog_len, 32) then
                 reached := true;
@@ -612,8 +847,14 @@ begin
             end if;
         end loop;
 
-        if tidx /= n_tr then
-            fail("stores got " & integer'image(tidx) & " expected " & integer'image(n_tr) & " (next expected addr=0x" & to_hstring(tr_addr(tidx)) & ")");
+        iss_next_event;
+        if st_ok then
+            fail("missing store: ISS store #" & integer'image(n_tr - 1) & " addr=0x" & to_hstring(st_addr) & " never done by DUT");
+        elsif ev_reg then
+            fail("missing register write: x" & integer'image(ev_rd) & "=0x" & to_hstring(ev_val) & " never done by DUT");
+        end if;
+        if pend then
+            fail("interrupt at pc_e=0x" & to_hstring(pend_pc) & " never reached by ISS");
         end if;
         for i in 0 to MEM_DEPTH - 1 loop
             if dm(i) /= mem(i) then
@@ -623,7 +864,14 @@ begin
         if n_dut_mis /= n_mis then
             fail("misaligned cycles got " & integer'image(n_dut_mis) & " expected " & integer'image(n_mis));
         end if;
-        if reached and end_cyc /= exp_cyc then
+        if n_trap_dut /= n_trap_iss then
+            fail("interrupts: DUT took " & integer'image(n_trap_dut) & ", ISS executed " & integer'image(n_trap_iss));
+        end if;
+        if USE_IRQ and n_trap_dut = 0 then
+            fail("no interrupt was taken");
+        end if;
+        exp_cyc := n_exec + n_lu + 2 * n_taken;
+        if reached and not USE_IRQ and end_cyc /= exp_cyc then
             fail("cycles got " & integer'image(end_cyc) & " expected " & integer'image(exp_cyc) & " = " & integer'image(n_exec)
                  & " instr + " & integer'image(n_lu) & " load-use + 2*" & integer'image(n_taken) & " taken");
         end if;
@@ -631,16 +879,17 @@ begin
             fail("illegal=1 in " & integer'image(n_dut_ill) & " cycles");
         end if;
 
-        report "STAGE " & integer'image(STAGE) & ": program " & integer'image(prog_len) & " words, executed " & integer'image(n_exec)
-            & ": load " & integer'image(n_ld) & ", store " & integer'image(n_st) & ", misaligned " & integer'image(n_mis)
-            & ", branch " & integer'image(n_br) & ", jal/jalr " & integer'image(n_jmp) & ", taken " & integer'image(n_taken)
-            & ", load-use " & integer'image(n_lu) & ", illegal cycles " & integer'image(n_dut_ill) severity note;
+        report "STAGE " & integer'image(STAGE) & ", IRQ " & boolean'image(USE_IRQ) & ": program " & integer'image(prog_len)
+            & " words, executed " & integer'image(n_exec) & ": load " & integer'image(n_ld) & ", store " & integer'image(n_st)
+            & ", misaligned " & integer'image(n_mis) & ", branch " & integer'image(n_br) & ", jal/jalr " & integer'image(n_jmp)
+            & ", taken " & integer'image(n_taken) & ", load-use " & integer'image(n_lu) & ", csr " & integer'image(n_csr)
+            & ", interrupts " & integer'image(n_trap_dut) & ", illegal cycles " & integer'image(n_dut_ill) severity note;
         if n_exec > 0 then
-            report "cycles " & integer'image(end_cyc) & " (expected " & integer'image(exp_cyc) & "), CPI x1000 = "
-                & integer'image((1000 * end_cyc) / n_exec) severity note;
+            report "cycles " & integer'image(end_cyc) & ", CPI x1000 = " & integer'image((1000 * end_cyc) / n_exec) severity note;
         end if;
         if err = 0 then
-            report "tb_core: ALL " & integer'image(n_tr) & " STORES AND " & integer'image(MEM_DEPTH) & " WORDS MATCH" severity note;
+            report "tb_core: ALL " & integer'image(n_tr) & " STORES, " & integer'image(n_rw) & " REGISTER WRITES AND "
+                & integer'image(MEM_DEPTH) & " WORDS MATCH" severity note;
         else
             report "tb_core: " & integer'image(err) & " FAILURES" severity failure;
         end if;

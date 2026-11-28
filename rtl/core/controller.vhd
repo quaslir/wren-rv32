@@ -24,7 +24,9 @@ entity controller is
         mret                                    : out std_logic;
         load_e: out std_logic;
         funct3_m: out std_logic_vector(2 downto 0);
-        result_src_m: out std_logic_vector(2 downto 0)
+        result_src_m: out std_logic_vector(2 downto 0);
+        valid_e: out std_logic;
+        funct3_e: out std_logic_vector(2 downto 0)
     );
 end entity controller;
 
@@ -59,14 +61,12 @@ architecture synth of controller is
     signal jump_e       : std_logic                    := '0';
     signal jalr_e       : std_logic                    := '0';
     signal alu_src_a_e  : std_logic                    := '0';
-    signal funct3_e     : std_logic_vector(2 downto 0) := (others => '0');
 
     signal mem_write_m  : std_logic                    := '0';
 
     signal reg_write_w : std_logic := '0';
 
 
-    signal valid_e: std_logic := '0';
 
     signal csr_we_e: std_logic := '0';
     signal mret_e : std_logic := '0';

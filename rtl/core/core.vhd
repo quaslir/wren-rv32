@@ -55,6 +55,8 @@ architecture synth of core is
     signal load_e: std_logic := '0';
     signal valid_d: std_logic  := '0';
     signal reg_write_m : std_logic := '0';
+    signal valid_e : std_logic := '0';
+    signal funct3_e: std_logic_vector(2 downto 0) := (others => '0');
 begin
 
     controller_inst : entity work.controller
@@ -83,7 +85,9 @@ begin
             mret         => mret,
             funct3_m     => funct3_m,
             result_src_m => result_src_m,
-            load_e => load_e
+            load_e => load_e,
+            valid_e => valid_e,
+            funct3_e => funct3_e
         );
 
     datapath_inst : entity work.datapath
@@ -108,6 +112,8 @@ begin
             stall_f      => stall_f,
             stall_d      => stall_d,
             flush_d      => flush_d,
+            valid_e => valid_e,
+            funct3_e => funct3_e,
             result_src_m => result_src_m,
             alu_result   => alu_result_int,
             alu_result_e => alu_result_e,
