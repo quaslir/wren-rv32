@@ -1,3 +1,3 @@
-tb/tb_cpu.vhd:81:9:@88681ns:(report note): build/ctest/ctest.hex: halt at pc=0x0000000C after 8866 cycles, result=2111261659 (0x7DD74BDB), expected=2111261659
-tb/tb_cpu.vhd:86:9:@88681ns:(report note): build/ctest/ctest.hex: PASSED
-simulation finished @88681ns
+tb/tb_cpu.vhd:119:9:@122541ns:(report note): build/ctest/ctest.hex: halt at pc=0x0000000C after 12247 cycles (1 speculative halt fetches, 6055 register writes), result=x10=2111261659 (0x7DD74BDB), expected=2111261659
+tb/tb_cpu.vhd:126:9:@122541ns:(report note): build/ctest/ctest.hex: PASSED
+simulation finished @122541ns
