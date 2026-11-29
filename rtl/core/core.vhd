@@ -9,6 +9,7 @@ entity core is
         read_data  : in  std_logic_vector(31 downto 0);
         irq        : in  std_logic;
         mtip: in std_logic;
+        imem_addr: out std_logic_vector(31 downto 0);
         illegal    : out std_logic;
         alu_result : out std_logic_vector(31 downto 0);
         pc         : out std_logic_vector(31 downto 0);
@@ -58,6 +59,9 @@ architecture synth of core is
     signal reg_write_m : std_logic := '0';
     signal valid_e : std_logic := '0';
     signal funct3_e: std_logic_vector(2 downto 0) := (others => '0');
+
+    signal funct3_w: std_logic_vector(2 downto 0) := (others => '0');
+    signal addr_lo_w: std_logic_vector(1 downto 0) := (others => '0');
 begin
 
     controller_inst : entity work.controller
@@ -103,6 +107,7 @@ begin
             instr_f      => instr,
             result_src   => result_src,
             mtip => mtip,
+            imem_addr => imem_addr,
             read_data    => load_data,
             jalr         => jalr,
             alu_src_a    => alu_src_a,
@@ -133,6 +138,38 @@ begin
             rd_w         => rd_w,
             valid_d      => valid_d
         );
+
+
+
+        funct3_wb : entity work.pipe_reg
+            generic map(
+                WIDTH => 3
+            )
+            port map(
+                clk => clk,
+                rst => rst,
+                en  => '1',
+                clr => '0',
+                d   => funct3_m,
+                q   => funct3_w
+            );
+        
+
+
+        addr_lo_wb : entity work.pipe_reg
+            generic map(
+                WIDTH => 2
+            )
+            port map(
+                clk => clk,
+                rst => rst,
+                en  => '1',
+                clr => '0',
+                d   => alu_result_int(1 downto 0),
+                q   => addr_lo_w
+            );
+        
+
 
     hazard_unit_inst : entity work.hazard_unit
         port map(
@@ -166,8 +203,8 @@ begin
 
     load_ext_inst : entity work.load_ext -- extracts and extends loaded data
         port map(
-            funct3    => funct3_m,
-            addr_lo   => alu_result_int(1 downto 0),
+            funct3    => funct3_w,
+            addr_lo   => addr_lo_w,
             rd        => read_data,
             read_data => load_data
         );

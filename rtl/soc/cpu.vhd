@@ -32,7 +32,20 @@ architecture synth of cpu is
     signal io_we: std_logic := '0';
     signal irq: std_logic := '0';
     signal mtip: std_logic := '0';
+    signal imem_addr: std_logic_vector(31 downto 0) := (others => '0');
+    signal io_rd_w: std_logic_vector(31 downto 0) := (others => '0');
+    signal is_io_w: std_logic := '0';
 begin
+
+
+process(clk) begin
+if rising_edge(clk) then
+io_rd_w <= io_rd;
+is_io_w <= alu_result(31);
+end if;
+end process;
+
+
 
 CORE : entity work.core  -- RISC-V core
     port map(
@@ -42,6 +55,7 @@ CORE : entity work.core  -- RISC-V core
         read_data  => read_data,
         irq        => irq,
         mtip => mtip,
+        imem_addr => imem_addr,
         illegal    => illegal,
         alu_result => alu_result,
         pc         => pc,
@@ -63,7 +77,7 @@ CORE : entity work.core  -- RISC-V core
             clk    => clk,
             we     => ram_we,
             addr   => alu_result,  -- data port address
-            addr_a => pc,  -- instruction port address
+            addr_a => imem_addr,  -- instruction port address
             wd     => write_data,
             be     => be,
             rd     => ram_rd,
@@ -89,7 +103,7 @@ CORE : entity work.core  -- RISC-V core
     
 ram_we <= mem_write and not alu_result(31);  -- addr bit 31 = 0 -> RAM
 io_we <= mem_write and alu_result(31);  -- addr bit 31 = 1 -> I/O
-read_data <= io_rd when alu_result(31) = '1' else ram_rd;  -- read from I/O or RAM
+read_data <= io_rd_w when is_io_w = '1' else ram_rd;  -- read from I/O or RAM
 result <= alu_result;
         
 end architecture synth;

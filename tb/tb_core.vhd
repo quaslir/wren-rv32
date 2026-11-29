@@ -30,6 +30,7 @@ architecture sim of tb_core is
     signal illegal    : std_logic;
     signal alu_result : std_logic_vector(31 downto 0);
     signal pc         : std_logic_vector(31 downto 0);
+    signal imem_addr  : std_logic_vector(31 downto 0);
     signal read_data  : std_logic_vector(31 downto 0);
     signal mem_write  : std_logic;
     signal write_data : std_logic_vector(31 downto 0);
@@ -199,6 +200,7 @@ begin
             illegal    => illegal,
             alu_result => alu_result,
             pc         => pc,
+            imem_addr  => imem_addr,
             read_data  => read_data,
             mem_write  => mem_write,
             write_data => write_data,
@@ -208,16 +210,27 @@ begin
             mtip       => mtip
         );
 
-    read_data <= dmem(word_of(alu_result)) when word_of(alu_result) < MEM_DEPTH else (others => '0');
-
-    fetch : process(pc, imem)
+    data_port : process(clk)
     begin
-        if is_x(pc) then
-            instr <= NOP;
-        elsif unsigned(pc(31 downto 2)) < IMEM_WORDS then
-            instr <= imem(to_integer(unsigned(pc(31 downto 2))));
-        else
-            instr <= NOP;
+        if rising_edge(clk) then
+            if word_of(alu_result) < MEM_DEPTH then
+                read_data <= dmem(word_of(alu_result));
+            else
+                read_data <= (others => '0');
+            end if;
+        end if;
+    end process;
+
+    fetch : process(clk)
+    begin
+        if rising_edge(clk) then
+            if is_x(imem_addr) then
+                instr <= NOP;
+            elsif unsigned(imem_addr(31 downto 2)) < IMEM_WORDS then
+                instr <= imem(to_integer(unsigned(imem_addr(31 downto 2))));
+            else
+                instr <= NOP;
+            end if;
         end if;
     end process;
 

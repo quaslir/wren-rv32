@@ -24,10 +24,11 @@ entity datapath is
         stall_f      : in  std_logic;
         stall_d      : in  std_logic;
         flush_d      : in  std_logic;
-        valid_e: in std_logic; 
-        funct3_e: in std_logic_vector(2 downto 0);
+        valid_e      : in  std_logic;
+        funct3_e     : in  std_logic_vector(2 downto 0);
         result_src_m : in  std_logic_vector(2 downto 0);
-        mtip: in std_logic;
+        mtip         : in  std_logic;
+        imem_addr    : out std_logic_vector(31 downto 0);
         alu_result   : out std_logic_vector(31 downto 0);
         alu_result_e : out std_logic_vector(31 downto 0);
         instr_d      : out std_logic_vector(31 downto 0);
@@ -58,9 +59,9 @@ architecture synth of datapath is
     signal rd2   : std_logic_vector(31 downto 0) := (others => '0');
     signal mux_y : std_logic_vector(31 downto 0) := (others => '0');
 
-    alias  rs2    : std_logic_vector(4 downto 0) is instr_d_int(24 downto 20); -- source register 2
-    alias  rs1    : std_logic_vector(4 downto 0) is instr_d_int(19 downto 15); -- source register 1s
-    alias  rd_d   : std_logic_vector(4 downto 0) is instr_d_int(11 downto 7);
+    alias rs2  : std_logic_vector(4 downto 0) is instr_d_int(24 downto 20); -- source register 2
+    alias rs1  : std_logic_vector(4 downto 0) is instr_d_int(19 downto 15); -- source register 1s
+    alias rd_d : std_logic_vector(4 downto 0) is instr_d_int(11 downto 7);
 
     signal pc_int         : std_logic_vector(31 downto 0) := (others => '0');
     signal alu_result_int : std_logic_vector(31 downto 0) := (others => '0');
@@ -95,18 +96,18 @@ architecture synth of datapath is
 
     signal result_w : std_logic_vector(31 downto 0) := (others => '0');
 
-    signal result_m : std_logic_vector(31 downto 0) := (others => '0');
-
-
     signal fwd_a_e : std_logic_vector(31 downto 0) := (others => '0');
-    signal fwd_b_e: std_logic_vector(31 downto 0) := (others => '0');
+    signal fwd_b_e : std_logic_vector(31 downto 0) := (others => '0');
 
-    signal rd_e_raw: std_logic_vector(4 downto 0) := (others => '0');
-    signal rd_m_raw: std_logic_vector(4 downto 0) := (others => '0');
-    signal rd_w_raw: std_logic_vector(4 downto 0) := (others => '0');
-    
+    signal rd_e_raw : std_logic_vector(4 downto 0) := (others => '0');
+    signal rd_m_raw : std_logic_vector(4 downto 0) := (others => '0');
+    signal rd_w_raw : std_logic_vector(4 downto 0) := (others => '0');
 
-    signal rs1_e_raw: std_logic_vector(4 downto 0) := (others => '0');
+    signal rs1_e_raw : std_logic_vector(4 downto 0) := (others => '0');
+
+    signal load_w: std_logic := '0';
+
+    signal ex_result_w: std_logic_vector(31 downto 0) := (others => '0');
 begin
 
     if_id_instr : entity work.pipe_reg
@@ -116,7 +117,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            en  =>  not stall_d,
+            en  => not stall_d,
             clr => flush_d,
             d   => instr_f,
             q   => instr_d_int
@@ -265,6 +266,51 @@ begin
             q   => rd_e_raw
         );
 
+
+
+    mem_wb_load : entity work.pipe_reg
+        generic map(
+            WIDTH => 1
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            en  => '1',
+            clr => '0',
+            d(0)   => load_m,
+            q(0)   => load_w
+        );
+    
+
+
+    mem_wb_res : entity work.pipe_reg
+        generic map(
+            WIDTH => 32
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            en  => '1',
+            clr => '0',
+            d   => ex_result_m,
+            q   => ex_result_w
+        );
+
+    mem_wb_rd : entity work.pipe_reg
+        generic map(
+            WIDTH => 5
+        )
+        port map(
+            clk => clk,
+            rst => rst,
+            en  => '1',
+            clr => '0',
+            d   => rd_m_raw,
+            q   => rd_w_raw
+        );
+
+
+
     ex_mem_alu : entity work.pipe_reg
         generic map(
             WIDTH => 32
@@ -316,73 +362,42 @@ begin
             q   => ex_result_m
         );
 
-    result_m_mux2 : entity work.mux2
+    result_w_mux2 : entity work.mux2
         generic map(
             WIDTH => 32
         )
         port map(
-            d0  => ex_result_m,
+            d0  => ex_result_w,
             d1  => read_data,
-            sel => load_m,
-            y   => result_m
+            sel => load_w,
+            y   => result_w
         );
 
-    mem_wb_res : entity work.pipe_reg
+    forward_a_mux : entity work.mux4
         generic map(
             WIDTH => 32
         )
         port map(
-            clk => clk,
-            rst => rst,
-            en  => '1',
-            clr => '0',
-            d   => result_m,
-            q   => result_w
+            d0  => rd1_e,
+            d1  => result_w,
+            d2  => ex_result_m,
+            d3  => (others => '0'),
+            sel => forward_a_e,
+            y   => fwd_a_e
         );
 
-    mem_wb_rd : entity work.pipe_reg
+    forward_b_mux : entity work.mux4
         generic map(
-            WIDTH => 5
+            WIDTH => 32
         )
         port map(
-            clk => clk,
-            rst => rst,
-            en  => '1',
-            clr => '0',
-            d   => rd_m_raw,
-            q   => rd_w_raw
+            d0  => rd2_e,
+            d1  => result_w,
+            d2  => ex_result_m,
+            d3  => (others => '0'),
+            sel => forward_b_e,
+            y   => fwd_b_e
         );
-
-
-
-        forward_a_mux: entity work.mux4
-            generic map(
-                WIDTH => 32
-            )
-            port map(
-                d0  => rd1_e,
-                d1  => result_w,
-                d2  => ex_result_m,
-                d3  => (others => '0'),
-                sel => forward_a_e,
-                y   => fwd_a_e
-            );
-
-            
-    forward_b_mux: entity work.mux4
-            generic map(
-                WIDTH => 32
-            )
-            port map(
-                d0  => rd2_e,
-                d1  => result_w,
-                d2  => ex_result_m,
-                d3  => (others => '0'),
-                sel => forward_b_e,
-                y   => fwd_b_e
-            );
-
-
 
     alu_inst : entity work.alu          -- main ALU
         port map(
@@ -410,7 +425,7 @@ begin
         port map(
             clk     => clk,
             rst     => rst,
-            en => not stall_f,
+            en      => not stall_f,
             next_pc => pc_next,
             pc      => pc_int
         );
@@ -505,10 +520,6 @@ begin
             y   => src_a
         );
 
-
-
-
-
     csr_src_mux2 : entity work.mux2     -- funct3 bit 2 selects immediate form
         generic map(
             WIDTH => 32
@@ -520,7 +531,6 @@ begin
             y   => csr_src
         );
 
-
     csr_inst : entity work.csr          -- machine CSRs and interrupt logic
         port map(
             clk      => clk,
@@ -531,7 +541,7 @@ begin
             src      => csr_src,
             irq      => irq and valid_e,
             mret     => mret,
-            mtip => mtip and valid_e,
+            mtip     => mtip and valid_e,
             pc       => pc_e,
             rdata    => rdata,
             mtvec    => mtvec,
@@ -548,12 +558,14 @@ begin
     alu_result_e <= alu_result_int;
     load_m       <= '1' when result_src_m = "001" else '0';
 
-    rs1_d <= rs1;
-    rs2_d <= rs2;
-        rd_e <= rd_e_raw;
-        rd_m <= rd_m_raw;
-        rd_w <= rd_w_raw;
-        rs1_e <= rs1_e_raw;
-        valid_d <= valid_d_int(0);
-
+    rs1_d     <= rs1;
+    rs2_d     <= rs2;
+    rd_e      <= rd_e_raw;
+    rd_m      <= rd_m_raw;
+    rd_w      <= rd_w_raw;
+    rs1_e     <= rs1_e_raw;
+    valid_d   <= valid_d_int(0);
+    imem_addr <=  (others => '0') when rst = '1' else
+        pc_next when stall_f = '0' else 
+        pc_int;
 end architecture synth;

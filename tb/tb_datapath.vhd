@@ -44,6 +44,7 @@ architecture sim of tb_datapath is
     signal valid_d      : std_logic;
     signal zero         : std_logic;
     signal pc           : std_logic_vector(31 downto 0);
+    signal imem_addr    : std_logic_vector(31 downto 0);
     signal write_data   : std_logic_vector(31 downto 0);
     signal take_irq     : std_logic;
     signal rs1_d, rs2_d, rs1_e, rs2_e, rd_e, rd_m, rd_w : std_logic_vector(4 downto 0);
@@ -116,6 +117,7 @@ begin
             valid_d      => valid_d,
             zero         => zero,
             pc           => pc,
+            imem_addr    => imem_addr,
             write_data   => write_data,
             take_irq     => take_irq,
             rs1_d        => rs1_d,
@@ -147,6 +149,10 @@ begin
         variable k_re, k_rdm, k_rdw : boolean := false;
         variable alu_m, wd_m, exr_m, res_w : w32 := (others => '0');
         variable k_alum, k_wdm, k_exrm, k_resw : boolean := false;
+        variable exr_w : w32 := (others => '0');
+        variable k_exrw, k_lw : boolean := false;
+        variable l_w : boolean := false;
+        variable n_ia : natural := 0;
         variable errors, checks, cycles : natural := 0;
         variable n_fwd   : natural := 0;
         variable n_stf, n_std, n_fld, n_jmp, n_jalr, n_rst, n_ld, n_w : natural := 0;
@@ -223,8 +229,8 @@ begin
                        sf, sd, fd, do_rst : std_logic; rdata : w32;
                        cwe_in, mr, iq, ve_in : std_logic := '0'; f3e : std_logic_vector(2 downto 0) := "001";
                        mt : std_logic := '0') is
-            variable fa, fb, a, b, alu, exr, tsum, res_m, nxt : w32;
-            variable k_fa, k_fb, k_a, k_b, k_alu, k_exr, k_t, k_resm : boolean;
+            variable fa, fb, a, b, alu, exr, tsum, nxt : w32;
+            variable k_fa, k_fb, k_a, k_b, k_alu, k_exr, k_t : boolean;
             variable psrc : std_logic_vector(1 downto 0);
             variable jlv  : std_logic;
             variable i1, i2 : natural;
@@ -233,6 +239,11 @@ begin
             variable cwe, ve, ti : std_logic;
             variable o_mtvec, o_mepc : w32;
         begin
+            if l_w then
+                res_w := rdata; k_resw := k_lw;
+            else
+                res_w := exr_w; k_resw := k_exrw;
+            end if;
             fwd_val(fa_c, rd1_e, k_rd1, fa, k_fa);
             fwd_val(fb_c, rd2_e, k_rd2, fb, k_fb);
             jlv := jl;
@@ -312,11 +323,22 @@ begin
                 when others => exr := alu; k_exr := k_alu;
             end case;
             if rsrc_m = "001" then
-                res_m := rdata; k_resm := true;
                 n_ld := n_ld + 1;
-            else
-                res_m := exr_m; k_resm := k_exrm;
             end if;
+            if do_rst = '1' then
+                nxt := (others => '0');
+            elsif sf = '1' then
+                nxt := std_logic_vector(m_pc);
+            else
+                case psrc is
+                    when "01"   => nxt := tsum(31 downto 1) & '0';
+                    when "10"   => nxt := c_mtvec;
+                    when "11"   => nxt := c_mepc;
+                    when others => nxt := std_logic_vector(m_pc + 4);
+                end case;
+            end if;
+            n_ia := n_ia + 1;
+            chk_v(imem_addr = nxt, "imem_addr", imem_addr, nxt);
             if fa_c /= "00" or fb_c /= "00" then n_fwd := n_fwd + 1; end if;
 
             chk_v(pc = std_logic_vector(m_pc), "pc", pc, std_logic_vector(m_pc));
@@ -404,8 +426,11 @@ begin
                 k_pcd := false; k_pce := false; k_rd1 := false; k_rd2 := false; k_imm := false;
                 k_re := false; k_rdm := false; k_rdw := false;
                 k_alum := false; k_wdm := false; k_exrm := false; k_resw := false;
+                k_exrw := false; k_lw := false; l_w := false;
             else
-                res_w := res_m; k_resw := k_resm and k_rdm;
+                l_w := rsrc_m = "001";
+                k_lw := k_rdm;
+                exr_w := exr_m; k_exrw := k_exrm and k_rdm;
                 m_rdw := m_rdm; k_rdw := k_rdm;
                 alu_m := alu; k_alum := k_alu;
                 wd_m := fb; k_wdm := k_fb;
@@ -530,7 +555,7 @@ begin
             & ", flush_d " & integer'image(n_fld) & ", jumps " & integer'image(n_jmp) & " (jalr " & integer'image(n_jalr)
             & "), loads " & integer'image(n_ld) & ", reg writes " & integer'image(n_w) & ", resets " & integer'image(n_rst)
             & ", traps " & integer'image(n_trap) & " (timer " & integer'image(n_trap_t) & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
-            & ", csr reads " & integer'image(n_cread)
+            & ", csr reads " & integer'image(n_cread) & ", imem_addr checks " & integer'image(n_ia)
             & ", " & integer'image(errors) & " errors";
         assert errors = 0 report "tb_datapath FAILED" severity failure;
         report "tb_datapath PASSED";

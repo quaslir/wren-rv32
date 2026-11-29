@@ -99,7 +99,7 @@ begin
                 mtime <= (others => '0');
                 mtimecmp <= (others => '1');
             else 
-                if not we = '1' and (sel_mtime_lo = '1' or sel_mtime_hi = '1') then
+                if we = '0' or (sel_mtime_lo = '0' and sel_mtime_hi = '0') then
                     mtime <= mtime + 1;
                 else
                     mtime <= mtime;
