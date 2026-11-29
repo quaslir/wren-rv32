@@ -55,7 +55,11 @@ begin
             else
                 if take_irq_int = '1' then  -- entering interrupt:
                     mepc_reg   <= pc(31 downto 2);  -- save return address
-                    mcause_reg <= x"8000000B" when external_ready = '1' else x"80000007";  -- cause: machine external interrupt
+                    if external_ready = '1' then
+                        mcause_reg <= x"8000000B";
+                    else
+                        mcause_reg <= x"80000007";
+                        end if;
                     mpie_bit   <= mie_bit;  -- remember old MIE
                     mie_bit    <= '0';  -- disable interrupts in handler
 

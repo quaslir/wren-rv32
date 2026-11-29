@@ -99,8 +99,11 @@ begin
                 mtime <= (others => '0');
                 mtimecmp <= (others => '1');
             else 
-
-                mtime <= mtime + 1 when not (we = '1' and (sel_mtime_lo = '1' or sel_mtime_hi = '1')) else mtime;
+                if not we = '1' and (sel_mtime_lo = '1' or sel_mtime_hi = '1') then
+                    mtime <= mtime + 1;
+                else
+                    mtime <= mtime;
+                end if;
             if we = '1' then
                 if sel_led = '1' then  -- LED write
                     if be(0) = '1' then
