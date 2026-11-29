@@ -37,25 +37,22 @@ jobs:
           riscv64-unknown-elf-gcc --version | head -1
           riscv64-unknown-elf-gcc -march=rv32i -mabi=ilp32 -print-libgcc-file-name
           riscv64-unknown-elf-gcc -march=rv32i_zicsr -mabi=ilp32 -print-libgcc-file-name
+      - name: Make scripts executable
+        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh
       - name: Run testbenches
-        run: |
-          chmod +x run_tests.sh
-          ./run_tests.sh
+        run: NO_PROGRAMS=1 ./run_tests.sh
       - name: C program on wren (ctest)
         if: ${{ !cancelled() }}
-        run: |
-          chmod +x ctest.sh
-          ./ctest.sh
+        run: ./ctest.sh
       - name: Memory-mapped I/O program on wren (io)
         if: ${{ !cancelled() }}
-        run: |
-          chmod +x ctest.sh io.sh
-          ./io.sh
+        run: ./io.sh
+      - name: Timer on wren (timer)
+        if: ${{ !cancelled() }}
+        run: ./timer.sh
       - name: Interrupts on wren (irq, random button presses)
         if: ${{ !cancelled() }}
-        run: |
-          chmod +x irq.sh
-          N_RUNS=5 ./irq.sh
+        run: N_RUNS=5 ./irq.sh
       - name: Upload testbench logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -63,16 +60,16 @@ jobs:
           name: ghdl-logs
           path: /tmp/*.log
           if-no-files-found: warn
-      - name: Upload ctest build
+      - name: Upload program builds
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ctest-build
+          name: program-builds
           path: |
             build/*/*.dis
             build/*/*.hex
             build/*/*.log
             build/*/start.s
             build/*/link.ld
-            build/irq/irq.elf
+            build/*/*.elf
           if-no-files-found: warn

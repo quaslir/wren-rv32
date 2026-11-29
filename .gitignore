@@ -1,28 +1,33 @@
+# Build output of ctest.sh, io.sh, irq.sh, timer.sh
+build/
+
 # GHDL
 work-obj*.cf
+*.cf
 *.o
 e~*.o
+# executables of the LLVM/GCC GHDL backends (only in the repository root)
+/tb_*
 
 # RISC-V build
 *.elf
 *.bin
 *.dis
 
-# GTKWave
-*.gtkw.bak
-*.cf
+# Waveforms
 *.ghw
 *.vcd
+*.fst
+*.gtkw.bak
 
-# Keep committed program images used by testbenches
-!sw/*.hex
-
+# Quartus
 quartus/db/
 quartus/incremental_db/
 quartus/output_files/
 quartus/simulation/
 quartus/greybox_tmp/
 quartus/hc_output/
+quartus/tmp-clearbox/
 quartus/*.qws
 quartus/*.bak
 quartus/*.qarlog
@@ -33,4 +38,7 @@ quartus/*.done
 quartus/PLLJ_PLLSPE_INFO.txt
 quartus/c5_pin_model_dump.txt
 
-!tb/data/*.hex
+# Editors
+.vscode/
+*.swp
+*~

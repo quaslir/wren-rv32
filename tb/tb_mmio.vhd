@@ -5,15 +5,19 @@ use ieee.math_real.all;
 
 entity tb_mmio is
     generic(
-        N_RANDOM : natural := 20000
+        N_RANDOM : natural  := 200000;
+        SEED1    : positive := 41;
+        SEED2    : positive := 43
     );
 end entity tb_mmio;
 
 architecture sim of tb_mmio is
+    constant T : time := 10 ns;
+
     signal clk   : std_logic := '0';
-    signal rst   : std_logic := '0';
+    signal rst   : std_logic := '1';
     signal we    : std_logic := '0';
-    signal addr  : std_logic_vector(31 downto 0) := (others => '0');
+    signal addr  : std_logic_vector(31 downto 0) := x"80000000";
     signal wd    : std_logic_vector(31 downto 0) := (others => '0');
     signal be    : std_logic_vector(3 downto 0) := "0000";
     signal sw_in : std_logic_vector(9 downto 0) := (others => '0');
@@ -22,278 +26,322 @@ architecture sim of tb_mmio is
     signal led   : std_logic_vector(9 downto 0);
     signal hex   : std_logic_vector(23 downto 0);
     signal irq   : std_logic;
+    signal mtip  : std_logic;
+    signal done  : boolean := false;
 
-    constant A_LED : std_logic_vector(31 downto 0) := x"80000000";
-    constant A_SW  : std_logic_vector(31 downto 0) := x"80000004";
-    constant A_HEX : std_logic_vector(31 downto 0) := x"80000008";
-    constant A_IRQ : std_logic_vector(31 downto 0) := x"8000000C";
+    constant A_LED   : natural := 16#00#;
+    constant A_SW    : natural := 16#04#;
+    constant A_HEX   : natural := 16#08#;
+    constant A_IRQ   : natural := 16#0C#;
+    constant A_MT_LO : natural := 16#10#;
+    constant A_MT_HI : natural := 16#14#;
+    constant A_MC_LO : natural := 16#18#;
+    constant A_MC_HI : natural := 16#1C#;
+
+    function io(off : natural) return std_logic_vector is
+    begin
+        return x"800000" & std_logic_vector(to_unsigned(off, 8));
+    end function;
+
+    function merge(old, nw : std_logic_vector(31 downto 0); b : std_logic_vector(3 downto 0)) return std_logic_vector is
+        variable r : std_logic_vector(31 downto 0) := old;
+    begin
+        for i in 0 to 3 loop
+            if b(i) = '1' then
+                r(8 * i + 7 downto 8 * i) := nw(8 * i + 7 downto 8 * i);
+            end if;
+        end loop;
+        return r;
+    end function;
 begin
-    dut: entity work.mmio
-        port map(clk => clk, rst => rst, we => we, addr => addr, wd => wd, be => be, sw_in => sw_in,
-                 btn => btn, rd => rd, led => led, hex => hex, irq => irq);
+    clk <= not clk after T / 2 when not done else '0';
 
-    stim: process
+    dut : entity work.mmio
+        port map(
+            clk   => clk,
+            rst   => rst,
+            we    => we,
+            addr  => addr,
+            wd    => wd,
+            be    => be,
+            sw_in => sw_in,
+            btn   => btn,
+            rd    => rd,
+            led   => led,
+            hex   => hex,
+            irq   => irq,
+            mtip  => mtip
+        );
+
+    stim : process
+        variable s1      : positive := SEED1;
+        variable s2      : positive := SEED2;
+        variable r       : real;
         variable m_led   : std_logic_vector(9 downto 0) := (others => '0');
         variable m_hex   : std_logic_vector(23 downto 0) := (others => '0');
         variable m_flag  : std_logic := '0';
         variable m_prev  : std_logic := '0';
-        variable started : boolean := false;
-        variable errors, checks : natural := 0;
-        variable n_rise, n_swset, n_clr : natural := 0;
-        variable s1, s2  : positive := 17;
-        variable r       : real;
+        variable m_time  : unsigned(63 downto 0) := (others => '0');
+        variable m_cmp   : unsigned(63 downto 0) := (others => '1');
+        variable errors, checks, cycles : natural := 0;
+        variable n_tw, n_cw, n_tr, n_mtip, n_rise, n_hold : natural := 0;
 
         impure function rnd(n : positive) return natural is
         begin
             uniform(s1, s2, r);
-            return integer(floor(r * real(n))) mod n;
+            return integer(trunc(r * real(n))) mod n;
         end function;
 
-        impure function rnd_slv(n : positive) return std_logic_vector is
-            variable x : std_logic_vector(n - 1 downto 0);
+        impure function rnd_word return std_logic_vector is
+            variable w : std_logic_vector(31 downto 0);
         begin
-            for i in x'range loop
-                if rnd(2) = 1 then x(i) := '1'; else x(i) := '0'; end if;
+            for i in 0 to 3 loop
+                w(8 * i + 7 downto 8 * i) := std_logic_vector(to_unsigned(rnd(256), 8));
             end loop;
-            return x;
+            return w;
         end function;
 
-        procedure chk(ok : boolean; what : string) is
+        impure function rnd_be return std_logic_vector is
+        begin
+            case rnd(8) is
+                when 0 => return "0001";
+                when 1 => return "0010";
+                when 2 => return "0100";
+                when 3 => return "1000";
+                when 4 => return "0011";
+                when 5 => return "1100";
+                when 6 => return std_logic_vector(to_unsigned(rnd(16), 4));
+                when others => return "1111";
+            end case;
+        end function;
+
+        procedure fail(msg : string) is
+        begin
+            errors := errors + 1;
+            if errors <= 30 then
+                report "cycle " & integer'image(cycles) & " addr=0x" & to_hstring(addr) & " we=" & std_logic'image(we)
+                    & " be=" & to_string(be) & " wd=0x" & to_hstring(wd) & " rst=" & std_logic'image(rst) & ": " & msg
+                    severity error;
+            end if;
+        end procedure;
+
+        procedure chk(ok : boolean; msg : string) is
         begin
             checks := checks + 1;
             if not ok then
-                errors := errors + 1;
-                if errors <= 20 then
-                    report what & " (addr=0x" & to_hstring(addr) & " we=" & std_logic'image(we) & " be=" & to_string(be)
-                        & " wd=0x" & to_hstring(wd) & " btn=" & std_logic'image(btn) & ")" severity error;
-                end if;
+                fail(msg);
             end if;
         end procedure;
 
-        impure function in_range return boolean is
+        function hx(u : unsigned) return string is
         begin
-            return unsigned(addr(30 downto 4)) = 0;
+            return to_hstring(std_logic_vector(u));
         end function;
 
-        impure function m_rd return std_logic_vector is
-            variable v : std_logic_vector(31 downto 0) := (others => '0');
+        procedure step(a : std_logic_vector(31 downto 0); w : std_logic; b : std_logic_vector(3 downto 0);
+                       d : std_logic_vector(31 downto 0); s : std_logic_vector(9 downto 0); bt, rs : std_logic) is
+            variable off      : natural;
+            variable inw      : boolean;
+            variable exp_rd   : std_logic_vector(31 downto 0);
+            variable rise     : std_logic;
+            variable set, clr : boolean;
+            variable lo, hi   : std_logic_vector(31 downto 0);
+            variable mt_write : boolean;
         begin
-            if in_range then
-                case addr(3 downto 2) is
-                    when "00"   => v(9 downto 0) := m_led;
-                    when "01"   => v(9 downto 0) := sw_in;
-                    when "10"   => v(23 downto 0) := m_hex;
-                    when others => v(0) := m_flag;
+            addr  <= a;
+            we    <= w;
+            be    <= b;
+            wd    <= d;
+            sw_in <= s;
+            btn   <= bt;
+            rst   <= rs;
+            wait for 2 ns;
+            cycles := cycles + 1;
+
+            inw := unsigned(a(30 downto 5)) = 0;
+            off := to_integer(unsigned(a(4 downto 0))) / 4 * 4;
+            exp_rd := (others => '0');
+            if inw then
+                case off is
+                    when A_LED   => exp_rd(9 downto 0) := m_led;
+                    when A_SW    => exp_rd(9 downto 0) := s;
+                    when A_HEX   => exp_rd(23 downto 0) := m_hex;
+                    when A_IRQ   => exp_rd(0) := m_flag;
+                    when A_MT_LO => exp_rd := std_logic_vector(m_time(31 downto 0)); n_tr := n_tr + 1;
+                    when A_MT_HI => exp_rd := std_logic_vector(m_time(63 downto 32)); n_tr := n_tr + 1;
+                    when A_MC_LO => exp_rd := std_logic_vector(m_cmp(31 downto 0));
+                    when others  => exp_rd := std_logic_vector(m_cmp(63 downto 32));
                 end case;
             end if;
-            return v;
-        end function;
+            chk(rd = exp_rd, "rd got=0x" & to_hstring(rd) & " expected=0x" & to_hstring(exp_rd));
+            chk(led = m_led, "led got=" & to_string(led) & " expected=" & to_string(m_led));
+            chk(hex = m_hex, "hex got=0x" & to_hstring(hex) & " expected=0x" & to_hstring(m_hex));
+            chk(irq = m_flag, "irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(m_flag));
+            if m_time >= m_cmp then
+                n_mtip := n_mtip + 1;
+                chk(mtip = '1', "mtip got=" & std_logic'image(mtip) & " expected '1' (mtime=0x" & hx(m_time) & " mtimecmp=0x" & hx(m_cmp) & ")");
+            else
+                chk(mtip = '0', "mtip got=" & std_logic'image(mtip) & " expected '0' (mtime=0x" & hx(m_time) & " mtimecmp=0x" & hx(m_cmp) & ")");
+            end if;
 
-        procedure check_outputs(tag : string) is
-        begin
-            chk(rd = m_rd, tag & ": rd got 0x" & to_hstring(rd) & " exp 0x" & to_hstring(m_rd));
-            chk(led = m_led, tag & ": led got " & to_string(led) & " exp " & to_string(m_led));
-            chk(hex = m_hex, tag & ": hex got 0x" & to_hstring(hex) & " exp 0x" & to_hstring(m_hex));
-            chk(irq = m_flag, tag & ": irq got " & std_logic'image(irq) & " exp " & std_logic'image(m_flag));
-        end procedure;
-
-        procedure model_edge is
-            variable rise, set, clr : boolean;
-            variable sel : boolean;
-        begin
-            if rst = '1' then
+            wait until rising_edge(clk);
+            rise := bt and not m_prev;
+            m_prev := bt;
+            if rise = '1' then n_rise := n_rise + 1; end if;
+            if rs = '1' then
                 m_led := (others => '0');
                 m_hex := (others => '0');
                 m_flag := '0';
-                m_prev := btn;
-                return;
+                m_time := (others => '0');
+                m_cmp := (others => '1');
+            else
+                mt_write := w = '1' and inw and (off = A_MT_LO or off = A_MT_HI);
+                if not mt_write then
+                    m_time := m_time + 1;
+                end if;
+                set := rise = '1';
+                clr := false;
+                if w = '1' and inw then
+                    case off is
+                        when A_LED =>
+                            if b(0) = '1' then m_led(7 downto 0) := d(7 downto 0); end if;
+                            if b(1) = '1' then m_led(9 downto 8) := d(9 downto 8); end if;
+                        when A_HEX =>
+                            m_hex := merge(x"00" & m_hex, d, b)(23 downto 0);
+                        when A_IRQ =>
+                            if b(0) = '1' and d(1) = '1' then set := true; end if;
+                            if b(0) = '1' and d(0) = '1' then clr := true; end if;
+                        when A_MT_LO =>
+                            lo := merge(std_logic_vector(m_time(31 downto 0)), d, b);
+                            m_time(31 downto 0) := unsigned(lo);
+                            n_tw := n_tw + 1;
+                        when A_MT_HI =>
+                            hi := merge(std_logic_vector(m_time(63 downto 32)), d, b);
+                            m_time(63 downto 32) := unsigned(hi);
+                            n_tw := n_tw + 1;
+                        when A_MC_LO =>
+                            m_cmp(31 downto 0) := unsigned(merge(std_logic_vector(m_cmp(31 downto 0)), d, b));
+                            n_cw := n_cw + 1;
+                        when A_MC_HI =>
+                            m_cmp(63 downto 32) := unsigned(merge(std_logic_vector(m_cmp(63 downto 32)), d, b));
+                            n_cw := n_cw + 1;
+                        when others => null;
+                    end case;
+                end if;
+                if set then
+                    m_flag := '1';
+                elsif clr then
+                    m_flag := '0';
+                end if;
             end if;
-            sel := in_range;
-            if we = '1' and sel then
-                case addr(3 downto 2) is
-                    when "00" =>
-                        if be(0) = '1' then m_led(7 downto 0) := wd(7 downto 0); end if;
-                        if be(1) = '1' then m_led(9 downto 8) := wd(9 downto 8); end if;
-                    when "10" =>
-                        if be(0) = '1' then m_hex(7 downto 0) := wd(7 downto 0); end if;
-                        if be(1) = '1' then m_hex(15 downto 8) := wd(15 downto 8); end if;
-                        if be(2) = '1' then m_hex(23 downto 16) := wd(23 downto 16); end if;
-                    when others => null;
-                end case;
-            end if;
-            rise := btn = '1' and m_prev = '0';
-            set := rise or (we = '1' and sel and addr(3 downto 2) = "11" and be(0) = '1' and wd(1) = '1');
-            clr := we = '1' and sel and addr(3 downto 2) = "11" and be(0) = '1' and wd(0) = '1';
-            if rise then n_rise := n_rise + 1; end if;
-            if set and not rise then n_swset := n_swset + 1; end if;
-            if clr then n_clr := n_clr + 1; end if;
-            if set then
-                m_flag := '1';
-            elsif clr then
-                m_flag := '0';
-            end if;
-            m_prev := btn;
-        end procedure;
-
-        procedure tick(tag : string) is
-        begin
             wait for 1 ns;
-            if started then
-                check_outputs(tag);
-            end if;
-            model_edge;
-            clk <= '1';
-            wait for 5 ns;
-            clk <= '0';
-            wait for 4 ns;
-            check_outputs(tag & " after edge");
-            started := true;
         end procedure;
 
-        procedure idle is
+        procedure idle(n : natural) is
         begin
-            we <= '0'; rst <= '0'; be <= "0000"; wd <= (others => '0');
+            for i in 1 to n loop
+                step(io(A_LED), '0', "0000", x"00000000", "0000000000", btn, '0');
+            end loop;
         end procedure;
 
-        procedure wr(a : std_logic_vector(31 downto 0); d : std_logic_vector(31 downto 0);
-                     b : std_logic_vector(3 downto 0); tag : string) is
+        procedure wr(off : natural; d : std_logic_vector(31 downto 0); b : std_logic_vector(3 downto 0) := "1111") is
         begin
-            addr <= a; wd <= d; be <= b; we <= '1'; rst <= '0';
-            tick(tag);
-            idle;
+            step(io(off), '1', b, d, "0000000000", btn, '0');
         end procedure;
 
-        procedure rd_chk(a : std_logic_vector(31 downto 0); exp : std_logic_vector(31 downto 0); tag : string) is
+        procedure rdc(off : natural) is
         begin
-            addr <= a; we <= '0';
-            wait for 1 ns;
-            chk(rd = exp, tag & ": read got 0x" & to_hstring(rd) & " exp 0x" & to_hstring(exp));
+            step(io(off), '0', "0000", rnd_word, "0000000000", btn, '0');
         end procedure;
 
-        procedure do_reset is
-        begin
-            idle; rst <= '1';
-            tick("reset");
-            rst <= '0';
-        end procedure;
-
-        procedure press(tag : string) is
-        begin
-            btn <= '1'; idle; tick(tag & " press");
-        end procedure;
-
-        procedure let_go(tag : string) is
-        begin
-            btn <= '0'; idle; tick(tag & " release");
-        end procedure;
-
-        variable bb : std_logic_vector(3 downto 0);
+        variable a  : std_logic_vector(31 downto 0);
+        variable k  : natural;
+        variable bt : std_logic := '0';
     begin
-        sw_in <= "1010011001";
-        do_reset;
-        rd_chk(A_LED, x"00000000", "reset led");
-        rd_chk(A_HEX, x"00000000", "reset hex");
-        rd_chk(A_IRQ, x"00000000", "reset irq");
-        rd_chk(A_SW, x"00000299", "sw read");
-        rd_chk(x"80000006", x"00000299", "sw read addr(1:0) ignored");
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        step(io(A_LED), '0', "0000", x"00000000", "0000000000", '0', '1');
+        step(io(A_LED), '0', "0000", x"00000000", "0000000000", '0', '1');
 
-        for m in 0 to 15 loop
-            bb := std_logic_vector(to_unsigned(m, 4));
-            wr(A_LED, x"00000000", "1111", "led clear");
-            wr(A_LED, x"FFFFFFFF", bb, "led be=" & to_string(bb));
-            wr(A_HEX, x"00000000", "1111", "hex clear");
-            wr(A_HEX, x"FFFFFFFF", bb, "hex be=" & to_string(bb));
+        for i in 1 to 5 loop rdc(A_MT_LO); end loop;
+        rdc(A_MT_HI); rdc(A_MC_LO); rdc(A_MC_HI);
+        idle(10);
+        for off in 0 to 7 loop
+            wr(off * 4, x"A5A5A5A5");
+            rdc(off * 4);
         end loop;
-        wr(A_LED, x"00000155", "1111", "led 0x155");
-        addr <= A_LED; wd <= x"FFFFFFFF"; be <= "1111"; we <= '0';
-        tick("led we=0");
-        idle;
-        wr(A_SW, x"FFFFFFFF", "1111", "sw write ignored");
-        wr(x"80000010", x"FFFFFFFF", "1111", "0x10 out of range");
-        wr(x"80000020", x"FFFFFFFF", "1111", "0x20 out of range");
-        wr(x"C0000000", x"FFFFFFFF", "1111", "0xC0000000 alias");
-        wr(x"80001008", x"FFFFFFFF", "1111", "0x1008 alias");
-        rd_chk(x"80000010", x"00000000", "0x10 reads 0");
-        rd_chk(x"80001000", x"00000000", "0x1000 reads 0");
-        wr(x"80000003", x"FFFFFFFF", "1111", "led via addr(1:0)=11");
-        do_reset;
 
-        press("edge 1");
-        rd_chk(A_IRQ, x"00000001", "flag set by edge");
-        btn <= '1'; idle; tick("held");
-        wr(A_IRQ, x"00000001", "0001", "clear while held");
-        rd_chk(A_IRQ, x"00000000", "held button does not re-set");
-        for k in 1 to 5 loop
-            btn <= '1'; idle; tick("still held");
-        end loop;
-        let_go("edge 1");
-        press("edge 2");
-        rd_chk(A_IRQ, x"00000001", "second press sets");
-        let_go("edge 2");
-        wr(A_IRQ, x"00000001", "1110", "clear without be0");
-        rd_chk(A_IRQ, x"00000001", "be0=0 ignored");
-        wr(A_IRQ, x"00000000", "1111", "write 0");
-        rd_chk(A_IRQ, x"00000001", "write 0 does nothing");
-        wr(A_IRQ, x"00000001", "1111", "clear");
-        rd_chk(A_IRQ, x"00000000", "cleared");
-        wr(A_IRQ, x"00000002", "0001", "sw set");
-        rd_chk(A_IRQ, x"00000001", "sw set works");
-        wr(A_IRQ, x"00000001", "0001", "clear");
-        wr(A_IRQ, x"00000003", "0001", "set+clear");
-        rd_chk(A_IRQ, x"00000001", "set beats clear");
-        wr(A_IRQ, x"00000001", "0001", "clear");
-        wr(A_IRQ, x"00000002", "1110", "sw set without be0");
-        rd_chk(A_IRQ, x"00000000", "sw set needs be0");
-        wr(A_LED, x"00000003", "1111", "led write with bits 1,0");
-        wr(x"80000010", x"00000002", "1111", "0x10 with bit 1");
-        rd_chk(A_IRQ, x"00000000", "other writes do not touch flag");
-        btn <= '1';
-        addr <= A_IRQ; wd <= x"00000001"; be <= "0001"; we <= '1';
-        tick("press during clear");
-        idle;
-        rd_chk(A_IRQ, x"00000001", "edge beats clear");
-        let_go("x");
-        wr(A_IRQ, x"00000001", "0001", "clear");
-        wr(A_IRQ, x"00000002", "0001", "set before reset");
-        btn <= '1';
-        do_reset;
-        rd_chk(A_IRQ, x"00000000", "reset clears flag");
-        for k in 1 to 3 loop
-            btn <= '1'; idle; tick("held after reset");
-        end loop;
-        rd_chk(A_IRQ, x"00000000", "button held through reset: no edge");
-        let_go("after reset");
-        press("after reset");
-        rd_chk(A_IRQ, x"00000001", "real press after reset");
+        wr(A_MC_HI, x"FFFFFFFF");
+        wr(A_MC_LO, x"FFFFFFFF");
+        wr(A_MT_HI, x"00000000");
+        wr(A_MT_LO, x"FFFFFFF0");
+        for i in 1 to 24 loop rdc(A_MT_LO); rdc(A_MT_HI); end loop;
+        wr(A_MT_HI, x"00000001");
+        wr(A_MT_LO, x"00000000");
+        wr(A_MC_LO, x"00000020");
+        wr(A_MC_HI, x"00000001");
+        idle(40);
+        wr(A_MC_HI, x"FFFFFFFF");
+        wr(A_MC_LO, x"00000000");
+        wr(A_MC_HI, x"00000002");
+        idle(5);
+        wr(A_MT_HI, x"00000002");
+        wr(A_MT_LO, x"FFFFFFFF", "0001");
+        idle(3);
+        wr(A_MT_LO, x"12345678", "0100");
+        wr(A_MT_LO, x"12345678", "1000");
+        wr(A_MT_HI, x"89ABCDEF", "0010");
+        wr(A_MT_LO, x"00000000", "0000");
+        wr(A_MC_HI, x"80000000");
+        wr(A_MT_HI, x"7FFFFFFF");
+        wr(A_MT_LO, x"FFFFFFF8");
+        idle(20);
+        wr(A_MT_LO, x"000000FF", "0001");
+        for i in 1 to 8 loop wr(A_LED, rnd_word, "0011"); end loop;
+        for i in 1 to 8 loop wr(A_HEX, rnd_word, "0111"); end loop;
+        for i in 1 to 8 loop wr(A_MC_LO, rnd_word, rnd_be); end loop;
+        for i in 1 to 8 loop wr(16#20# + 4 * rnd(8), rnd_word, "1111"); end loop;
 
-        do_reset;
         for n in 1 to N_RANDOM loop
-            idle;
-            case rnd(8) is
-                when 0 => addr <= A_LED;
-                when 1 => addr <= A_SW;
-                when 2 => addr <= A_HEX;
-                when 3 | 4 => addr <= A_IRQ;
-                when 5 => addr <= x"800000" & "000" & rnd_slv(5);
-                when 6 => addr <= rnd_slv(32);
-                when others => addr <= x"8000000" & rnd_slv(4);
-            end case;
-            wd <= rnd_slv(32);
-            be <= rnd_slv(4);
-            if rnd(3) /= 0 then we <= '1'; end if;
-            if rnd(4) = 0 then btn <= not btn; end if;
-            if rnd(10) = 0 then sw_in <= rnd_slv(10); end if;
-            if rnd(1000) = 0 then rst <= '1'; end if;
-            tick("random #" & integer'image(n));
+            k := rnd(100);
+            if k < 50 then
+                case rnd(10) is
+                    when 0 | 1 => a := io(A_MT_LO);
+                    when 2 => a := io(A_MT_HI);
+                    when 3 | 4 => a := io(A_MC_LO);
+                    when 5 => a := io(A_MC_HI);
+                    when others => a := io(4 * rnd(4));
+                end case;
+            elsif k < 60 then
+                a := io(4 * rnd(8) + rnd(4));
+            elsif k < 70 then
+                a := rnd_word;
+            else
+                a := io(4 * rnd(8));
+                a(31) := std_logic(to_unsigned(rnd(2), 1)(0));
+            end if;
+            if rnd(20) = 0 then bt := not bt; end if;
+            if rnd(3000) = 0 then
+                step(a, '0', "0000", rnd_word, std_logic_vector(to_unsigned(rnd(1024), 10)), bt, '1');
+            else
+                step(a, std_logic(to_unsigned(rnd(2), 1)(0)), rnd_be, rnd_word,
+                     std_logic_vector(to_unsigned(rnd(1024), 10)), bt, '0');
+            end if;
+            if rnd(500) = 0 then
+                wr(A_MT_HI, rnd_word);
+                wr(A_MC_HI, std_logic_vector(m_time(63 downto 32)));
+                wr(A_MC_LO, std_logic_vector(m_time(31 downto 0) + 10 + rnd(30)));
+                n_hold := n_hold + 1;
+            end if;
         end loop;
 
-        if errors = 0 then
-            report "tb_mmio: PASS (" & integer'image(checks) & " checks, rises " & integer'image(n_rise)
-                & ", sw sets " & integer'image(n_swset) & ", clears " & integer'image(n_clr) & ")" severity note;
-        else
-            report "tb_mmio: FAIL (" & integer'image(errors) & " of " & integer'image(checks) & ")" severity error;
-        end if;
-        std.env.stop;
-        wait;
+        report "tb_mmio: " & integer'image(cycles) & " cycles, " & integer'image(checks) & " checks, mtime writes "
+            & integer'image(n_tw) & ", mtimecmp writes " & integer'image(n_cw) & ", mtime reads " & integer'image(n_tr)
+            & ", cycles with mtip=1 " & integer'image(n_mtip) & ", button edges " & integer'image(n_rise)
+            & ", compare setups " & integer'image(n_hold) & ", " & integer'image(errors) & " errors";
+        assert errors = 0 report "tb_mmio FAILED" severity failure;
+        report "tb_mmio PASSED";
+        done <= true;
+        std.env.finish;
     end process;
 end architecture sim;

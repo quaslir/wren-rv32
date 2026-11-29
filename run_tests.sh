@@ -3,7 +3,8 @@
 # Exit code is non-zero if analysis fails or any testbench fails.
 # Logs: $LOG_DIR/<name>.log (default /tmp).
 # Program testbenches (tb_cpu_io, tb_cpu_irq) need a compiled hex and EXPECTED:
-# they are run by io.sh and irq.sh, not here.
+# they run through io.sh, irq.sh, timer.sh and ctest.sh at the end, if a RISC-V gcc is installed.
+# NO_PROGRAMS=1 skips that part.
 set -uo pipefail   # no -e: failures are counted, not fatal
 cd "$(dirname "$0")"
 
@@ -44,6 +45,16 @@ run() {
     fi
 }
 
+program() {
+    local name="$1"; shift
+    local log="$LOG_DIR/prog_$name.log"
+    if "$@" > "$log" 2>&1; then
+        echo "PASS  $name"; pass=$((pass + 1))
+    else
+        echo "FAIL  $name  (log: $log)"; fail=$((fail + 1)); failed+=("prog_$name")
+    fi
+}
+
 skipped() {
     local x
     for x in "${SKIP[@]}"; do
@@ -54,7 +65,6 @@ skipped() {
 
 for tb in $(grep -hoP '^entity\s+\K\w+' tb/*.vhd); do
     if skipped "$tb"; then
-        echo "SKIP  $tb"
         continue
     fi
     run "$tb" "$tb"
@@ -62,6 +72,17 @@ done
 
 if grep -qP '^entity\s+tb_cpu_prog\b' tb/*.vhd; then
     run tb_cpu_prog tb_cpu_prog_main -gPROG=sw/main.hex -gEXPECTED=6765
+fi
+
+if [ "${NO_PROGRAMS:-0}" = "1" ]; then
+    echo "SKIP  C programs (NO_PROGRAMS=1)"
+elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gcc > /dev/null; then
+    [ -x ./ctest.sh ] && program ctest ./ctest.sh
+    [ -x ./io.sh ]    && program io    ./io.sh
+    [ -x ./irq.sh ]   && program irq   ./irq.sh
+    [ -x ./timer.sh ] && program timer ./timer.sh
+else
+    echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"
 fi
 
 echo "-----"
