@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 [ -d rtl ] && [ -d tb ] || { echo "run from the repository root"; exit 1; }

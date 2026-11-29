@@ -12,6 +12,7 @@ entity csr is
         src      : in  std_logic_vector(31 downto 0);
         irq      : in  std_logic;
         mret     : in  std_logic;
+        mtip: in std_logic; 
         pc       : in  std_logic_vector(31 downto 0);
         rdata    : out std_logic_vector(31 downto 0);
         mtvec    : out std_logic_vector(31 downto 0);
@@ -31,6 +32,13 @@ architecture synth of csr is
     signal read_value   : std_logic_vector(31 downto 0) := (others => '0');
     signal new_value    : std_logic_vector(31 downto 0) := (others => '0');
     signal take_irq_int : std_logic                     := '0';
+
+
+    signal internal_ready: std_logic := '0';
+    signal external_ready: std_logic := '0';
+
+    signal mtie: std_logic := '0';
+
 begin
 
     process(clk)  -- CSR register updates
@@ -43,10 +51,11 @@ begin
                 mtvec_reg  <= (others => '0');
                 mepc_reg   <= (others => '0');
                 mcause_reg <= (others => '0');
+                mtie <= '0';
             else
                 if take_irq_int = '1' then  -- entering interrupt:
                     mepc_reg   <= pc(31 downto 2);  -- save return address
-                    mcause_reg <= x"8000000B";  -- cause: machine external interrupt
+                    mcause_reg <= x"8000000B" when external_ready = '1' else x"80000007";  -- cause: machine external interrupt
                     mpie_bit   <= mie_bit;  -- remember old MIE
                     mie_bit    <= '0';  -- disable interrupts in handler
 
@@ -60,13 +69,14 @@ begin
                             mpie_bit <= new_value(7);
                         when x"304" =>  -- machine interrupt enable
                             meie_bit <= new_value(11);
+                            mtie <= new_value(7);
                         when x"305" =>  -- machine TRAP vector
                             mtvec_reg <= new_value(31 downto 2);
                         when x"341" =>  -- machine exception PC (return address)
                             mepc_reg <= new_value(31 downto 2);
                         when x"342" =>  -- cause of entering the interrupt
                             mcause_reg <= new_value;
-        
+                        
                         when others => null;
                     end case;
 
@@ -76,7 +86,7 @@ begin
 
     end process;
 
-    process(addr, irq, mcause_reg, meie_bit, mepc_reg, mpie_bit, mie_bit, mtvec_reg)  -- CSR read mux
+    process(addr, irq, mcause_reg, meie_bit, mepc_reg, mpie_bit, mie_bit, mtvec_reg, mtie, mtip)  -- CSR read mux
     begin
         read_value <= (others => '0');  -- unimplemented bits read 0
         case addr is
@@ -85,6 +95,7 @@ begin
                 read_value(7) <= mpie_bit;
             when x"304" =>              -- machine interrupt enable
                 read_value(11) <= meie_bit;
+                read_value(7) <= mtie;
             when x"305" =>              -- machine TRAP vector
                 read_value(31 downto 2) <= mtvec_reg;
             when x"341" =>              -- machine exception PC (return address)
@@ -93,6 +104,7 @@ begin
                 read_value <= mcause_reg;
             when x"344" =>  -- mip
                 read_value(11) <= irq;  -- MEIP: external irq pending
+                read_value(7) <= mtip;
             when others => null;
         end case;
 
@@ -102,10 +114,11 @@ begin
     read_value or src when op = "10" else -- csrrs
     read_value and not src when op = "11" else -- csrrc
     read_value;  -- no change
+        external_ready <= irq and meie_bit;
+        internal_ready <= mtip and mtie;
 
 
-
-    take_irq_int <= irq and meie_bit and mie_bit;  -- irq pending and enabled globally + locally
+    take_irq_int <= mie_bit and (external_ready or internal_ready);  -- irq pending and enabled globally + locally
 
 
     rdata <= read_value;
