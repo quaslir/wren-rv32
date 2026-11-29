@@ -8,6 +8,7 @@ entity core is
         instr      : in  std_logic_vector(31 downto 0);
         read_data  : in  std_logic_vector(31 downto 0);
         irq        : in  std_logic;
+        mtip: in std_logic;
         illegal    : out std_logic;
         alu_result : out std_logic_vector(31 downto 0);
         pc         : out std_logic_vector(31 downto 0);
@@ -101,6 +102,7 @@ begin
             alu_op       => alu_op,
             instr_f      => instr,
             result_src   => result_src,
+            mtip => mtip,
             read_data    => load_data,
             jalr         => jalr,
             alu_src_a    => alu_src_a,

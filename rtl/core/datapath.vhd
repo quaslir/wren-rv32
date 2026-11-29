@@ -27,6 +27,7 @@ entity datapath is
         valid_e: in std_logic; 
         funct3_e: in std_logic_vector(2 downto 0);
         result_src_m : in  std_logic_vector(2 downto 0);
+        mtip: in std_logic;
         alu_result   : out std_logic_vector(31 downto 0);
         alu_result_e : out std_logic_vector(31 downto 0);
         instr_d      : out std_logic_vector(31 downto 0);
@@ -530,6 +531,7 @@ begin
             src      => csr_src,
             irq      => irq and valid_e,
             mret     => mret,
+            mtip => mtip and valid_e,
             pc       => pc_e,
             rdata    => rdata,
             mtvec    => mtvec,

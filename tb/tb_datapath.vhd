@@ -29,6 +29,7 @@ architecture sim of tb_datapath is
     signal csr_we       : std_logic := '0';
     signal mret         : std_logic := '0';
     signal irq          : std_logic := '0';
+    signal mtip         : std_logic := '0';
     signal result_src_m : std_logic_vector(2 downto 0) := "000";
     signal forward_a_e  : std_logic_vector(1 downto 0) := "00";
     signal forward_b_e  : std_logic_vector(1 downto 0) := "00";
@@ -102,6 +103,7 @@ begin
             csr_we       => csr_we,
             mret         => mret,
             irq          => irq,
+            mtip         => mtip,
             result_src_m => result_src_m,
             forward_a_e  => forward_a_e,
             forward_b_e  => forward_b_e,
@@ -151,10 +153,11 @@ begin
         variable s1      : positive := SEED1;
         variable s2      : positive := SEED2;
         variable r       : real;
-        variable c_mie, c_mpie, c_meie : std_logic := '0';
+        variable c_mie, c_mpie, c_meie, c_mtie : std_logic := '0';
         variable c_mtvec, c_mepc, c_mcause : w32 := (others => '0');
         variable c_known : boolean := false;
         variable n_trap, n_mret, n_cwe, n_cread : natural := 0;
+        variable n_trap_t : natural := 0;
 
         impure function rnd(n : positive) return natural is
         begin
@@ -218,7 +221,8 @@ begin
                        asrc, sa, jl, rw : std_logic; rsrc, rsrc_m : std_logic_vector(2 downto 0);
                        psrc_in : std_logic_vector(1 downto 0); fa_c, fb_c : std_logic_vector(1 downto 0);
                        sf, sd, fd, do_rst : std_logic; rdata : w32;
-                       cwe_in, mr, iq, ve_in : std_logic := '0'; f3e : std_logic_vector(2 downto 0) := "001") is
+                       cwe_in, mr, iq, ve_in : std_logic := '0'; f3e : std_logic_vector(2 downto 0) := "001";
+                       mt : std_logic := '0') is
             variable fa, fb, a, b, alu, exr, tsum, res_m, nxt : w32;
             variable k_fa, k_fb, k_a, k_b, k_alu, k_exr, k_t, k_resm : boolean;
             variable psrc : std_logic_vector(1 downto 0);
@@ -257,11 +261,11 @@ begin
             cold := (others => '0');
             case imm_e(11 downto 0) is
                 when x"300" => cold(3) := c_mie; cold(7) := c_mpie;
-                when x"304" => cold(11) := c_meie;
+                when x"304" => cold(11) := c_meie; cold(7) := c_mtie;
                 when x"305" => cold := c_mtvec;
                 when x"341" => cold := c_mepc;
                 when x"342" => cold := c_mcause;
-                when x"344" => cold(11) := iq and ve;
+                when x"344" => cold(11) := iq and ve; cold(7) := mt and ve;
                 when others => null;
             end case;
             case f3e(1 downto 0) is
@@ -269,7 +273,7 @@ begin
                 when "10"   => cnew := cold or csrc;
                 when others => cnew := cold and not csrc;
             end case;
-            ti := iq and ve and c_meie and c_mie;
+            ti := ve and c_mie and ((iq and c_meie) or (mt and c_mtie));
 
             instr_f      <= v;
             alu_op       <= op;
@@ -291,6 +295,7 @@ begin
             csr_we       <= cwe;
             mret         <= mr;
             irq          <= iq;
+            mtip         <= mt;
             valid_e      <= ve;
             funct3_e     <= f3e;
             wait for 2 ns;
@@ -342,8 +347,8 @@ begin
                 checks := checks + 1;
                 if take_irq /= ti then
                     fail("take_irq got " & std_logic'image(take_irq) & " expected " & std_logic'image(ti)
-                         & " (irq=" & std_logic'image(iq) & " valid_e=" & std_logic'image(ve) & " MEIE=" & std_logic'image(c_meie)
-                         & " MIE=" & std_logic'image(c_mie) & ")");
+                         & " (irq=" & std_logic'image(iq) & " mtip=" & std_logic'image(mt) & " valid_e=" & std_logic'image(ve)
+                         & " MEIE=" & std_logic'image(c_meie) & " MTIE=" & std_logic'image(c_mtie) & " MIE=" & std_logic'image(c_mie) & ")");
                 end if;
             end if;
 
@@ -362,12 +367,17 @@ begin
             o_mtvec := c_mtvec;
             o_mepc := c_mepc;
             if do_rst = '1' then
-                c_mie := '0'; c_mpie := '0'; c_meie := '0';
+                c_mie := '0'; c_mpie := '0'; c_meie := '0'; c_mtie := '0';
                 c_mtvec := (others => '0'); c_mepc := (others => '0'); c_mcause := (others => '0');
                 c_known := true;
             elsif ti = '1' then
                 c_mepc := pc_e(31 downto 2) & "00";
-                c_mcause := x"8000000B";
+                if (iq and c_meie) = '1' then
+                    c_mcause := x"8000000B";
+                else
+                    c_mcause := x"80000007";
+                    n_trap_t := n_trap_t + 1;
+                end if;
                 c_mpie := c_mie;
                 c_mie := '0';
                 n_trap := n_trap + 1;
@@ -379,7 +389,7 @@ begin
                 n_cwe := n_cwe + 1;
                 case imm_e(11 downto 0) is
                     when x"300" => c_mie := cnew(3); c_mpie := cnew(7);
-                    when x"304" => c_meie := cnew(11);
+                    when x"304" => c_meie := cnew(11); c_mtie := cnew(7);
                     when x"305" => c_mtvec := cnew(31 downto 2) & "00";
                     when x"341" => c_mepc := cnew(31 downto 2) & "00";
                     when x"342" => c_mcause := cnew;
@@ -445,7 +455,7 @@ begin
         variable isrc, rsrc, rsrc_m : std_logic_vector(2 downto 0);
         variable psrc, fa_c, fb_c : std_logic_vector(1 downto 0);
         variable asrc, sa, jl, rw, sf, sd, fd, rs : std_logic;
-        variable cwe, mr, iq, ve : std_logic;
+        variable cwe, mr, iq, ve, mt : std_logic;
         variable f3e : std_logic_vector(2 downto 0);
         variable k : natural;
     begin
@@ -509,16 +519,17 @@ begin
             cwe := rnd_sl(3);
             mr := rnd_sl(10);
             iq := rnd_sl(3);
+            mt := rnd_sl(3);
             ve := not rnd_sl(5);
             f3e := std_logic_vector(to_unsigned(rnd(8), 3));
-            step(v, op, isrc, asrc, sa, jl, rw, rsrc, rsrc_m, psrc, fa_c, fb_c, sf, sd, fd, rs, rnd_word, cwe, mr, iq, ve, f3e);
+            step(v, op, isrc, asrc, sa, jl, rw, rsrc, rsrc_m, psrc, fa_c, fb_c, sf, sd, fd, rs, rnd_word, cwe, mr, iq, ve, f3e, mt);
         end loop;
 
         report "tb_datapath: " & integer'image(cycles) & " cycles, " & integer'image(checks) & " checks, forwarding "
             & integer'image(n_fwd) & ", stall_f " & integer'image(n_stf) & ", stall_d " & integer'image(n_std)
             & ", flush_d " & integer'image(n_fld) & ", jumps " & integer'image(n_jmp) & " (jalr " & integer'image(n_jalr)
             & "), loads " & integer'image(n_ld) & ", reg writes " & integer'image(n_w) & ", resets " & integer'image(n_rst)
-            & ", traps " & integer'image(n_trap) & ", mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
+            & ", traps " & integer'image(n_trap) & " (timer " & integer'image(n_trap_t) & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
             & ", csr reads " & integer'image(n_cread)
             & ", " & integer'image(errors) & " errors";
         assert errors = 0 report "tb_datapath FAILED" severity failure;

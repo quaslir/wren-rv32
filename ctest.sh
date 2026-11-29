@@ -9,6 +9,9 @@ OPT="${OPT:--O1}"
 CPU_GENERICS="${CPU_GENERICS:--gMEM_DEPTH=$MEM_WORDS}"
 STOP_TIME="${STOP_TIME:-50ms}"
 NO_SIM="${NO_SIM:-0}"
+MARCH="${MARCH:-rv32i}"
+TB="${TB:-tb_cpu_prog}"
+TB_GENERICS="${TB_GENERICS:-}"
  
 red()   { printf '\033[31m%s\033[0m\n' "$*"; }
 green() { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -29,7 +32,7 @@ CC="${CROSS}gcc"
 OBJDUMP="${CROSS}objdump"
 OBJCOPY="${CROSS}objcopy"
 SIZE="${CROSS}size"
-ARCH=(-march=rv32i -mabi=ilp32)
+ARCH=(-march="$MARCH" -mabi=ilp32)
  
 LIBGCC="$("$CC" "${ARCH[@]}" -print-libgcc-file-name)"
 [ -f "$LIBGCC" ] || die "no rv32i/ilp32 libgcc ($LIBGCC); multiplication/division will not link"
@@ -79,6 +82,9 @@ green "ok: $OUT/$NAME.elf"
  
 step "check: only supported instructions"
 ALLOWED="add sub sll slt sltu xor srl sra or and addi slti sltiu xori ori andi slli srli srai lb lh lw lbu lhu sb sh sw beq bne blt bge bltu bgeu jal jalr lui auipc"
+case "$MARCH" in
+    *zicsr*) ALLOWED="$ALLOWED csrrw csrrs csrrc csrrwi csrrsi csrrci mret" ;;
+esac
 USED="$(awk -F'\t' 'NF>=3 && $1 ~ /^ *[0-9a-f]+:$/ {split($3,a," "); print a[1]}' "$OUT/$NAME.dis" | sort -u)"
 BAD=""
 for m in $USED; do
@@ -127,15 +133,15 @@ if [ "$NO_SIM" = "1" ]; then
     exit 0
 fi
  
-step "simulation (tb_cpu_prog)"
+step "simulation ($TB)"
 WORK="$OUT/ghdl"
 mkdir -p "$WORK"
 ghdl -i --std=08 --workdir="$WORK" rtl/*/*.vhd tb/*.vhd
-ghdl -m --std=08 --workdir="$WORK" tb_cpu_prog
+ghdl -m --std=08 --workdir="$WORK" "$TB"
 LOG="$OUT/sim.log"
 set +e
-timeout 300 ghdl -r --std=08 --workdir="$WORK" tb_cpu_prog \
-    -gPROG="$OUT/$NAME.hex" -gEXPECTED="$EXPECTED" $CPU_GENERICS \
+timeout 300 ghdl -r --std=08 --workdir="$WORK" "$TB" \
+    -gPROG="$OUT/$NAME.hex" -gEXPECTED="$EXPECTED" $CPU_GENERICS $TB_GENERICS \
     --assert-level=error --ieee-asserts=disable-at-0 --stop-time="$STOP_TIME" > "$LOG" 2>&1
 RC=$?
 set -e
@@ -147,4 +153,3 @@ if grep -q "stop-time" "$LOG"; then
     die "simulation hit --stop-time=$STOP_TIME without halt (log: $LOG)"
 fi
 green "PASS: $NAME = $EXPECTED"
- 

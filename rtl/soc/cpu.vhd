@@ -31,6 +31,7 @@ architecture synth of cpu is
     signal io_rd: std_logic_vector(31 downto 0) := (others => '0');
     signal io_we: std_logic := '0';
     signal irq: std_logic := '0';
+    signal mtip: std_logic := '0';
 begin
 
 CORE : entity work.core  -- RISC-V core
@@ -40,6 +41,7 @@ CORE : entity work.core  -- RISC-V core
         instr      => instr,
         read_data  => read_data,
         irq        => irq,
+        mtip => mtip,
         illegal    => illegal,
         alu_result => alu_result,
         pc         => pc,
@@ -81,7 +83,8 @@ CORE : entity work.core  -- RISC-V core
             rd    => io_rd,
             led   => led,
             hex   => hex,
-            irq   => irq
+            irq   => irq,
+            mtip => mtip
         );
     
 ram_we <= mem_write and not alu_result(31);  -- addr bit 31 = 0 -> RAM

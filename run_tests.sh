@@ -2,7 +2,7 @@
 # Runs every testbench in tb/ with GHDL (VHDL-2008).
 # Exit code is non-zero if analysis fails or any testbench fails.
 # Logs: $LOG_DIR/<name>.log (default /tmp).
-# Program testbenches (tb_cpu_io, tb_cpu_irq) need a compiled hex and EXPECTED:
+# Program testbenches (tb_cpu_io, tb_cpu_irq, tb_cpu_timer) need a compiled hex and EXPECTED:
 # they run through io.sh, irq.sh, timer.sh and ctest.sh at the end, if a RISC-V gcc is installed.
 # NO_PROGRAMS=1 skips that part.
 set -uo pipefail   # no -e: failures are counted, not fatal
@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 LOG_DIR="${LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
 
-SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq)
+SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer)
 
 rm -f work-obj08.cf
 if ! ghdl -i --std=08 rtl/*/*.vhd tb/*.vhd; then

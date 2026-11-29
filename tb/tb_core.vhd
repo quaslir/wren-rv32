@@ -36,6 +36,7 @@ architecture sim of tb_core is
     signal be         : std_logic_vector(3 downto 0);
     signal misaligned : std_logic;
     signal irq        : std_logic := '0';
+    signal mtip       : std_logic := '0';
     signal done       : boolean := false;
 
     type regs_t is array (0 to 31) of std_logic_vector(31 downto 0);
@@ -203,7 +204,8 @@ begin
             write_data => write_data,
             be         => be,
             misaligned => misaligned,
-            irq        => irq
+            irq        => irq,
+            mtip       => mtip
         );
 
     read_data <= dmem(word_of(alu_result)) when word_of(alu_result) < MEM_DEPTH else (others => '0');
@@ -239,7 +241,7 @@ begin
         variable body_end, prog_len, dump_start : natural := 0;
         variable xr      : regs_t := (others => (others => '0'));
         variable mem, dm : mem_t := (others => (others => '0'));
-        variable c_mie, c_mpie, c_meie : std_logic := '0';
+        variable c_mie, c_mpie, c_meie, c_mtie : std_logic := '0';
         variable c_mtvec, c_mepc, c_mcause : std_logic_vector(31 downto 0) := (others => '0');
         variable st_ok   : boolean := false;
         variable ev_reg  : boolean := false;
@@ -253,7 +255,10 @@ begin
         variable n_trap_dut, n_trap_iss : natural := 0;
         variable pend    : boolean := false;
         variable pend_pc : unsigned(31 downto 0) := (others => '0');
+        variable pend_irq, pend_mtip : std_logic := '0';
         variable gap     : natural := 0;
+        variable gap_t   : natural := 0;
+        variable n_trap_ext, n_trap_tim, n_trap_both : natural := 0;
         variable irq_stop : boolean := not USE_IRQ;
         variable i_pc    : unsigned(31 downto 0);
         variable err, cyc, end_cyc, drain, n_dut_mis, n_dut_ill, exp_cyc, limit : natural := 0;
@@ -415,7 +420,7 @@ begin
         begin
             ra := 1 + rnd(4);
             rb := rnd_reg;
-            case rnd(10) is
+            case rnd(13) is
                 when 0 | 1 | 2 =>
                     emit(enc_csr(16#300#, 8, "110", rb));
                 when 3 =>
@@ -439,10 +444,26 @@ begin
                     emit(enc_csr(16#342#, ra, "001", rb));
                     emit(enc_csr(16#342#, 0, "010", ra));
                     emit(enc_s(4 * rnd(MEM_W), ra, 0, "010"));
-                when others =>
+                when 9 =>
                     emit(enc_csr(16#300#, 8, "111", 0));
                     gen_alu;
                     emit(enc_csr(16#300#, 8, "110", rb));
+                when others =>
+                    if USE_IRQ then
+                        if rnd(2) = 0 then
+                            emit(enc_i(-2048, 0, "000", ra));
+                        else
+                            emit(enc_i(128, 0, "000", ra));
+                        end if;
+                        emit(enc_csr(16#304#, ra, "011", rb));
+                        for j in 1 to 4 + rnd(12) loop
+                            gen_alu;
+                        end loop;
+                        emit(enc_i(-1920, 0, "000", ra));
+                        emit(enc_csr(16#304#, ra, "010", 0));
+                    else
+                        emit(enc_csr(16#304#, 0, "010", rb));
+                    end if;
             end case;
         end procedure;
 
@@ -451,7 +472,7 @@ begin
         begin
             case addr is
                 when x"300" => v(3) := c_mie; v(7) := c_mpie;
-                when x"304" => v(11) := c_meie;
+                when x"304" => v(11) := c_meie; v(7) := c_mtie;
                 when x"305" => v := c_mtvec;
                 when x"341" => v := c_mepc;
                 when x"342" => v := c_mcause;
@@ -592,7 +613,7 @@ begin
                 if fn3(1 downto 0) = "01" or q1 /= 0 then
                     case v(31 downto 20) is
                         when x"300" => c_mie := nv(3); c_mpie := nv(7);
-                        when x"304" => c_meie := nv(11);
+                        when x"304" => c_meie := nv(11); c_mtie := nv(7);
                         when x"305" => c_mtvec := nv(31 downto 2) & "00";
                         when x"341" => c_mepc := nv(31 downto 2) & "00";
                         when x"342" => c_mcause := nv;
@@ -614,12 +635,20 @@ begin
         procedure iss_step is
         begin
             if pend and i_pc = pend_pc then
-                if c_mie /= '1' or c_meie /= '1' then
+                if c_mie /= '1' or ((pend_irq and c_meie) = '0' and (pend_mtip and c_mtie) = '0') then
                     fail("interrupt taken at pc=0x" & to_hstring(pend_pc) & " but ISS has MIE=" & std_logic'image(c_mie)
-                         & " MEIE=" & std_logic'image(c_meie));
+                         & " MEIE=" & std_logic'image(c_meie) & " MTIE=" & std_logic'image(c_mtie)
+                         & " (irq=" & std_logic'image(pend_irq) & " mtip=" & std_logic'image(pend_mtip) & ")");
                 end if;
                 c_mepc   := std_logic_vector(i_pc(31 downto 2)) & "00";
-                c_mcause := x"8000000B";
+                if (pend_irq and c_meie) = '1' then
+                    c_mcause := x"8000000B";
+                    n_trap_ext := n_trap_ext + 1;
+                    if (pend_mtip and c_mtie) = '1' then n_trap_both := n_trap_both + 1; end if;
+                else
+                    c_mcause := x"80000007";
+                    n_trap_tim := n_trap_tim + 1;
+                end if;
                 c_mpie   := c_mie;
                 c_mie    := '0';
                 i_pc     := unsigned(c_mtvec);
@@ -661,7 +690,7 @@ begin
         if USE_IRQ then
             emit(enc_i(4, 0, "000", 31));
             emit(enc_csr(16#305#, 31, "001", 0));
-            emit(enc_i(-2048, 0, "000", 31));
+            emit(enc_i(-1920, 0, "000", 31));
             emit(enc_csr(16#304#, 31, "001", 0));
             emit(enc_csr(16#300#, 8, "110", 0));
         end if;
@@ -739,10 +768,12 @@ begin
         limit := 40 * prog_len + 10000;
         i_pc := (others => '0');
         gap := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
+        gap_t := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
 
         imem <= prog;
         rst  <= '1';
         irq  <= '0';
+        mtip <= '0';
         wait until rising_edge(clk);
         wait until rising_edge(clk);
         wait until falling_edge(clk);
@@ -799,16 +830,23 @@ begin
             end if;
             if take_irq = '1' then
                 n_trap_dut := n_trap_dut + 1;
-                if irq /= '1' then
-                    fail("take_irq=1 while irq=0");
+                if irq /= '1' and mtip /= '1' then
+                    fail("take_irq=1 while irq=0 and mtip=0");
                 end if;
                 if pend then
                     fail("second interrupt at pc_e=0x" & to_hstring(pc_e) & " before the one at 0x" & to_hstring(pend_pc) & " reached the handler");
                 end if;
                 pend := true;
                 pend_pc := unsigned(pc_e);
-                irq <= '0';
-                gap := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
+                pend_irq := irq;
+                pend_mtip := mtip;
+                if irq = '1' then
+                    irq <= '0';
+                    gap := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
+                else
+                    mtip <= '0';
+                    gap_t := GAP_LO + rnd(GAP_HI - GAP_LO + 1);
+                end if;
             elsif take_irq /= '0' then
                 fail("take_irq=" & std_logic'image(take_irq));
             end if;
@@ -817,11 +855,21 @@ begin
             end if;
             if irq_stop then
                 irq <= '0';
-            elsif irq = '0' and take_irq /= '1' then
-                if gap = 0 then
-                    irq <= '1';
-                else
-                    gap := gap - 1;
+                mtip <= '0';
+            else
+                if irq = '0' and take_irq /= '1' then
+                    if gap = 0 then
+                        irq <= '1';
+                    else
+                        gap := gap - 1;
+                    end if;
+                end if;
+                if mtip = '0' and take_irq /= '1' then
+                    if gap_t = 0 then
+                        mtip <= '1';
+                    else
+                        gap_t := gap_t - 1;
+                    end if;
                 end if;
             end if;
             if misaligned = '1' then
@@ -867,8 +915,8 @@ begin
         if n_trap_dut /= n_trap_iss then
             fail("interrupts: DUT took " & integer'image(n_trap_dut) & ", ISS executed " & integer'image(n_trap_iss));
         end if;
-        if USE_IRQ and n_trap_dut = 0 then
-            fail("no interrupt was taken");
+        if USE_IRQ and (n_trap_ext = 0 or n_trap_tim = 0) then
+            fail("interrupts not exercised: external " & integer'image(n_trap_ext) & ", timer " & integer'image(n_trap_tim));
         end if;
         exp_cyc := n_exec + n_lu + 2 * n_taken;
         if reached and not USE_IRQ and end_cyc /= exp_cyc then
@@ -883,7 +931,9 @@ begin
             & " words, executed " & integer'image(n_exec) & ": load " & integer'image(n_ld) & ", store " & integer'image(n_st)
             & ", misaligned " & integer'image(n_mis) & ", branch " & integer'image(n_br) & ", jal/jalr " & integer'image(n_jmp)
             & ", taken " & integer'image(n_taken) & ", load-use " & integer'image(n_lu) & ", csr " & integer'image(n_csr)
-            & ", interrupts " & integer'image(n_trap_dut) & ", illegal cycles " & integer'image(n_dut_ill) severity note;
+            & ", interrupts " & integer'image(n_trap_dut) & " (external " & integer'image(n_trap_ext) & ", timer "
+            & integer'image(n_trap_tim) & ", both pending " & integer'image(n_trap_both) & "), illegal cycles "
+            & integer'image(n_dut_ill) severity note;
         if n_exec > 0 then
             report "cycles " & integer'image(end_cyc) & ", CPI x1000 = " & integer'image((1000 * end_cyc) / n_exec) severity note;
         end if;
