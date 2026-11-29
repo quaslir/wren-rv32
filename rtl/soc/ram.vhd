@@ -3,6 +3,7 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use std.textio.all;
 use ieee.std_logic_textio.all;
+use ieee.math_real.all;
 
 entity ram is
     generic(
@@ -23,6 +24,9 @@ end entity ram;
 
 architecture synth of ram is
     type ram_t is array (integer range 0 to DEPTH - 1) of std_logic_vector(31 downto 0);
+    type lane_t is array (0 to DEPTH - 1) of std_logic_vector(7 downto 0);
+    constant ADDR_BITS: natural:= natural(ceil(log2(real(DEPTH))));
+
     impure function readfile(filename : string) -- load initial memory from hex file
     return ram_t is
         file     instr_file   : text open read_mode is filename;
@@ -51,37 +55,74 @@ architecture synth of ram is
         return instructions;
     end function readfile;
 
-    signal mem    : ram_t := readfile(INIT_FILE); -- memory array, filled from file
-    signal index  : integer range 0 to 2 ** 30 - 1;
-    signal index2 : integer range 0 to 2 ** 30 - 1;
+    function lane_init(words: ram_t; k : natural)
+        return lane_t is
+            variable result : lane_t := (others => (others => '0'));
+            
+    begin
+        for i in 0 to DEPTH - 1 loop
+            result(i) := words(i)(8 * k + 7 downto 8 * k);
+        end loop;
+        
+        return result;
+    end function lane_init;
+    
 
+    constant INIT_WORDS : ram_t := readfile(INIT_FILE);
+
+    signal lane0: lane_t := lane_init(INIT_WORDS, 0);
+    signal lane1: lane_t := lane_init(INIT_WORDS, 1);
+    signal lane2: lane_t := lane_init(INIT_WORDS, 2);
+    signal lane3: lane_t := lane_init(INIT_WORDS, 3);
+
+    signal index  : integer range 0 to DEPTH - 1 := 0;
+    signal index2 : integer range 0 to DEPTH - 1 := 0;
+    signal ok_a: std_logic := '0';
+    signal ok_b: std_logic := '0';
+    signal q_b: std_logic_vector(31 downto 0) := (others => '0');
+    signal q_a: std_logic_vector(31 downto 0) := (others => '0');
+    signal in_b: std_logic := '0';
+    signal in_a: std_logic := '0';
+    
 begin
-    index  <= to_integer(unsigned(addr(31 downto 2))); -- word index for data port
-    index2 <= to_integer(unsigned(addr_a(31 downto 2))); -- word index for instruction port
+    index  <= to_integer(unsigned(addr(ADDR_BITS + 1 downto 2))); -- word index for data port
+    index2 <= to_integer(unsigned(addr_a(ADDR_BITS + 1 downto 2))); -- word index for instruction port
 
-    process(clk)
+    process(clk)    
     begin
         if rising_edge(clk) then
-            if we = '1' and index < DEPTH then -- write only inside memory range
-                for i in 0 to 3 loop
-                    if be(i) = '1' then -- write only enabled bytes
-                        mem(index)(8 * i + 7 downto 8 * i) <= wd(8 * i + 7 downto 8 * i);
-                    end if;
-                end loop;
+            if we = '1' and in_b = '1' then -- write only inside memory range
+                if be(0) = '1' then
+                    lane0(index) <= wd(7 downto 0);
+                end if;
 
-            end if;
-            if index < DEPTH then
-                rd <= mem(index);
-            else
-                rd <= (others => '0');
-            end if;
-            if index2 < DEPTH then
+                if be(1) = '1' then
+                    lane1(index) <= wd(15 downto 8);
+                end if;
 
-                rd_a <= mem(index2);
-            else
-                rd_a <= (others => '0');
+                if be(2) = '1' then
+                    lane2(index) <= wd(23 downto 16);
+                end if;
+
+                if be(3) = '1' then
+                    lane3(index) <= wd(31 downto 24);
+                end if;
             end if;
+
+                q_b <= lane3(index) & lane2(index) & lane1(index) & lane0(index); 
+
+                                q_a <= lane3(index2) & lane2(index2) & lane1(index2) & lane0(index2); 
+                
+               ok_b <= in_b;
+               
+               ok_a <= in_a;
+
+
         end if;
     end process;
+in_b <= '1' when unsigned(addr(31 downto 2)) < DEPTH else '0';
 
+in_a <= '1' when unsigned(addr_a(31 downto 2)) < DEPTH else '0';
+rd <= q_b when ok_b = '1' else (others => '0');
+rd_a <= q_a when ok_a = '1' else (others => '0');
 end architecture synth;
