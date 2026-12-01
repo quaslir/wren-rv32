@@ -101,8 +101,6 @@ begin
             else 
                 if we = '0' or (sel_mtime_lo = '0' and sel_mtime_hi = '0') then
                     mtime <= mtime + 1;
-                else
-                    mtime <= mtime;
                 end if;
             if we = '1' then
                 if sel_led = '1' then  -- LED write

@@ -3,7 +3,7 @@ use ieee.std_logic_1164.all;
 entity cpu is
     generic(
         INIT_FILE : string := "sw/main.hex";
-        MEM_DEPTH: positive := 32768
+        MEM_DEPTH: positive := 128
     );
     port(
         clk    : in  std_logic;
