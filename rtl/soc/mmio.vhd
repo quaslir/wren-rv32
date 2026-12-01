@@ -42,8 +42,8 @@ architecture synth of mmio is
     signal mtime: unsigned(63 downto 0);
     signal mtimecmp: unsigned(63 downto 0);
     signal hex_reg : std_logic_vector(23 downto 0) := (others => '0');
-    signal led_reg : std_logic_vector(9 downto 0)  := (others => '0');
-
+    signal sel_gpio: std_logic:= '0';
+    signal gpio_rd: std_logic_vector(31 downto 0) := (others => '0');
     function write_timer_reg(value: std_logic_vector(31 downto 0); wd: std_logic_vector(31 downto 0); be: std_logic_vector(3 downto 0))
         return std_logic_vector is
             variable result: std_logic_vector(31 downto 0) := value;
@@ -94,7 +94,6 @@ begin
         if rising_edge(clk) then
             if rst = '1' then
 
-                led_reg <= (others => '0');
                 hex_reg <= (others => '0');
                 mtime <= (others => '0');
                 mtimecmp <= (others => '1');
@@ -103,15 +102,6 @@ begin
                     mtime <= mtime + 1;
                 end if;
             if we = '1' then
-                if sel_led = '1' then  -- LED write
-                    if be(0) = '1' then
-                        led_reg(7 downto 0) <= wd(7 downto 0);
-                    end if;
-                    if be(1) = '1' then
-                        led_reg(9 downto 8) <= wd(9 downto 8);
-                    end if;
-
-                end if;
                 if sel_hex = '1' then  -- hex write
                     if be(0) = '1' then
                         hex_reg(7 downto 0) <= wd(7 downto 0);
@@ -167,13 +157,25 @@ begin
 
     end process;
 
+gpio_inst : entity work.gpio
+    port map(
+        clk   => clk,
+        rst   => rst,
+        sel   => sel_gpio,
+        we    => we,
+        reg   => addr(7 downto 2),
+        wd    => wd,
+        be    => be,
+        sw_in => sw_in,
+        rd    => gpio_rd,
+        led   => led
+    );
 
 
 
-    led <= led_reg;
     hex <= hex_reg;
     irq <= flag;
-    rd  <= (31 downto 10 => '0') & led_reg when sel_led = '1' else  -- I/O read mux
+    rd  <= gpio_rd  when sel_led = '1' else  -- I/O read mux
            (31 downto 24 => '0') & hex_reg when sel_hex = '1' else
            (31 downto 10 => '0') & sw_in when sel_sw_in = '1' else
            (31 downto 1 => '0') & flag when sel_irq = '1' else
@@ -184,5 +186,5 @@ begin
 
            (others => '0');
         mtip <= '1' when mtime >= mtimecmp else '0';
-        
+        sel_gpio <= sel_led or sel_sw_in;
 end architecture synth;
