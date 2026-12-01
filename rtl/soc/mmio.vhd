@@ -26,32 +26,14 @@ architecture synth of mmio is
     signal sel_hex   : std_logic := '0';
     signal sel_irq   : std_logic := '0';
 
-    signal sel_mtime_lo    : std_logic := '0';
-    signal sel_mtime_hi    : std_logic := '0';
-    signal sel_mtimecmp_lo : std_logic := '0';
-    signal sel_mtimecmp_hi : std_logic := '1';
-
     signal irq_rd : std_logic_vector(31 downto 0) := (others => '0');
 
-    signal in_range : std_logic                     := '0';
-    signal mtime    : unsigned(63 downto 0);
-    signal mtimecmp : unsigned(63 downto 0);
-    signal sel_gpio : std_logic                     := '0';
-    signal gpio_rd  : std_logic_vector(31 downto 0) := (others => '0');
-    signal hex_rd   : std_logic_vector(31 downto 0) := (others => '0');
-    function write_timer_reg(value : std_logic_vector(31 downto 0); wd : std_logic_vector(31 downto 0); be : std_logic_vector(3 downto 0))
-    return std_logic_vector is
-        variable result : std_logic_vector(31 downto 0) := value;
-    begin
-
-        for i in 0 to 3 loop
-            if (be(i) = '1') then
-                result(i * 8 + 7 downto i * 8) := wd(i * 8 + 7 downto i * 8);
-            end if;
-        end loop;
-
-        return result;
-    end function write_timer_reg;
+    signal in_range  : std_logic                     := '0';
+    signal sel_timer : std_logic                     := '0';
+    signal sel_gpio  : std_logic                     := '0';
+    signal gpio_rd   : std_logic_vector(31 downto 0) := (others => '0');
+    signal hex_rd    : std_logic_vector(31 downto 0) := (others => '0');
+    signal timer_rd  : std_logic_vector(31 downto 0) := (others => '0');
 
 begin
     in_range <= '1' when unsigned(addr(30 downto 5)) = 0 else -- I/O window 0x80000000..0x8000000F
@@ -65,44 +47,7 @@ begin
 
     sel_irq <= '1' when in_range = '1' and addr(4 downto 2) = "011" else -- 0x8000000C: irq control/status
                '0';
-
-    sel_mtime_lo    <= '1' when in_range = '1' and addr(4 downto 2) = "100" else '0';
-    sel_mtime_hi    <= '1' when in_range = '1' and addr(4 downto 2) = "101" else '0';
-    sel_mtimecmp_lo <= '1' when in_range = '1' and addr(4 downto 2) = "110" else '0';
-    sel_mtimecmp_hi <= '1' when in_range = '1' and addr(4 downto 2) = "111" else '0';
-
-    process(clk)                        -- LED / hex registers
-    begin
-        if rising_edge(clk) then
-            if rst = '1' then
-                mtime    <= (others => '0');
-                mtimecmp <= (others => '1');
-            else
-                if we = '0' or (sel_mtime_lo = '0' and sel_mtime_hi = '0') then
-                    mtime <= mtime + 1;
-                end if;
-                if we = '1' then
-
-                    if sel_mtime_lo = '1' then
-                        mtime(31 downto 0) <= unsigned(write_timer_reg(std_logic_vector(mtime(31 downto 0)), wd, be));
-                    end if;
-
-                    if sel_mtime_hi = '1' then
-                        mtime(63 downto 32) <= unsigned(write_timer_reg(std_logic_vector(mtime(63 downto 32)), wd, be));
-                    end if;
-
-                    if sel_mtimecmp_lo = '1' then
-                        mtimecmp(31 downto 0) <= unsigned(write_timer_reg(std_logic_vector(mtimecmp(31 downto 0)), wd, be));
-                    end if;
-
-                    if sel_mtimecmp_hi = '1' then
-                        mtimecmp(63 downto 32) <= unsigned(write_timer_reg(std_logic_vector(mtimecmp(63 downto 32)), wd, be));
-                    end if;
-
-                end if;
-            end if;
-        end if;
-    end process;
+    sel_timer <= '1' when in_range = '1' and addr(4) = '1' else '0';
 
     gpio_inst : entity work.gpio
         port map(
@@ -145,14 +90,23 @@ begin
             irq => irq
         );
 
+    timer_inst : entity work.timer
+        port map(
+            clk  => clk,
+            rst  => rst,
+            sel  => sel_timer,
+            we   => we,
+            reg  => "0000" & addr(3 downto 2),
+            wd   => wd,
+            be   => be,
+            rd   => timer_rd,
+            mtip => mtip
+        );
+
     rd <= gpio_rd when sel_gpio = '1' else -- I/O read mux
           hex_rd when sel_hex = '1' else
           irq_rd when sel_irq = '1' else
-          std_logic_vector(mtime(31 downto 0)) when sel_mtime_lo = '1' else
-          std_logic_vector(mtime(63 downto 32)) when sel_mtime_hi = '1' else
-          std_logic_vector(mtimecmp(31 downto 0)) when sel_mtimecmp_lo = '1' else
-          std_logic_vector(mtimecmp(63 downto 32)) when sel_mtimecmp_hi = '1' else
+          timer_rd when sel_timer else
           (others => '0');
-    mtip     <= '1' when mtime >= mtimecmp else '0';
     sel_gpio <= sel_led or sel_sw_in;
 end architecture synth;
