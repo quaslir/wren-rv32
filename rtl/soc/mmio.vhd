@@ -102,17 +102,6 @@ begin
                     mtime <= mtime + 1;
                 end if;
             if we = '1' then
-                if sel_hex = '1' then  -- hex write
-                    if be(0) = '1' then
-                        hex_reg(7 downto 0) <= wd(7 downto 0);
-                    end if;
-                    if (be(1) = '1') then
-                        hex_reg(15 downto 8) <= wd(15 downto 8);
-                    end if;
-                    if (be(2) = '1') then
-                        hex_reg(23 downto 16) <= wd(23 downto 16);
-                    end if;
-                end if;
 
                 if sel_mtime_lo = '1' then
                  mtime(31 downto 0) <= unsigned(write_timer_reg(std_logic_vector(mtime(31 downto 0)), wd, be));
@@ -170,6 +159,20 @@ gpio_inst : entity work.gpio
         rd    => gpio_rd,
         led   => led
     );
+
+hex_inst : entity work.hex
+    port map(
+        clk     => clk,
+        rst     => rst,
+        sel     => sel_hex,
+        we      => we,
+        reg     => addr(7 downto 2),
+        wd      => wd,
+        be      => be,
+        rd      => rd,
+        hex_out => hex
+    );
+
 
 
 
