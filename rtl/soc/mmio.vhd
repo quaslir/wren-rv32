@@ -21,8 +21,6 @@ entity mmio is
 end entity mmio;
 
 architecture synth of mmio is
-    signal sel_led   : std_logic := '0';
-    signal sel_sw_in : std_logic := '0';
     signal sel_hex   : std_logic := '0';
     signal sel_irq   : std_logic := '0';
 
@@ -36,18 +34,15 @@ architecture synth of mmio is
     signal timer_rd  : std_logic_vector(31 downto 0) := (others => '0');
 
 begin
-    in_range <= '1' when unsigned(addr(30 downto 5)) = 0 else -- I/O window 0x80000000..0x8000000F
+    in_range <= '1' when unsigned(addr(30 downto 12)) = 0 else -- I/O window 0x80000000..0x8000000F
                 '0';
-    sel_led <= '1' when in_range = '1' and addr(4 downto 2) = "000" else -- 0x80000000: LEDs
-               '0';
-    sel_sw_in <= '1' when in_range = '1' and addr(4 downto 2) = "001" else -- 0x80000004: switches
-                 '0';
-    sel_hex <= '1' when in_range = '1' and addr(4 downto 2) = "010" else -- 0x80000008: hex display
+    sel_gpio <= '1' when in_range = '1' and addr(11 downto 8) = "0000" else '0';
+    sel_hex <= '1' when in_range = '1' and addr(11 downto 8) = "0001" else -- 0x80000008: hex display
                '0';
 
-    sel_irq <= '1' when in_range = '1' and addr(4 downto 2) = "011" else -- 0x8000000C: irq control/status
+    sel_irq <= '1' when in_range = '1' and addr(11 downto 8) = "0100" else -- 0x8000000C: irq control/status
                '0';
-    sel_timer <= '1' when in_range = '1' and addr(4) = '1' else '0';
+    sel_timer <= '1' when in_range = '1' and addr(11 downto 8) = "0011" else '0';
 
     gpio_inst : entity work.gpio
         port map(
@@ -69,7 +64,7 @@ begin
             rst     => rst,
             sel     => sel_hex,
             we      => we,
-            reg     => "000000",
+            reg     => addr(7 downto 2),
             wd      => wd,
             be      => be,
             rd      => hex_rd,
@@ -82,7 +77,7 @@ begin
             rst => rst,
             sel => sel_irq,
             we  => we,
-            reg => "000000",
+            reg => addr(7 downto 2),
             wd  => wd,
             be  => be,
             btn => btn,
@@ -96,7 +91,7 @@ begin
             rst  => rst,
             sel  => sel_timer,
             we   => we,
-            reg  => "0000" & addr(3 downto 2),
+            reg  => addr(7 downto 2),
             wd   => wd,
             be   => be,
             rd   => timer_rd,
@@ -106,7 +101,6 @@ begin
     rd <= gpio_rd when sel_gpio = '1' else -- I/O read mux
           hex_rd when sel_hex = '1' else
           irq_rd when sel_irq = '1' else
-          timer_rd when sel_timer else
+          timer_rd when sel_timer = '1' else
           (others => '0');
-    sel_gpio <= sel_led or sel_sw_in;
 end architecture synth;
