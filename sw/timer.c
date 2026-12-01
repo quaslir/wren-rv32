@@ -5,11 +5,12 @@
 #define REG8(a)  (*(volatile uint8_t *)(a))
 
 #define LED         REG32(0x80000000u)
-#define MTIME_LO    REG32(0x80000010u)
-#define MTIME_HI    REG32(0x80000014u)
-#define MTIMECMP_LO REG32(0x80000018u)
-#define MTIMECMP_HI REG32(0x8000001Cu)
-#define EMPTY       REG32(0x80000020u)
+#define MTIME_LO    REG32(0x80000300u)
+#define MTIME_HI    REG32(0x80000304u)
+#define MTIMECMP_LO REG32(0x80000308u)
+#define MTIMECMP_HI REG32(0x8000030Cu)
+#define EMPTY       REG32(0x80000310u)
+#define EMPTY_DEV   REG32(0x80000200u)
 
 #define csr_read(csr) ({ uint32_t v_; __asm__ volatile("csrr %0, " #csr : "=r"(v_)); v_; })
 #define csr_write(csr, v) __asm__ volatile("csrw " #csr ", %0" : : "r"(v))
@@ -143,23 +144,23 @@ static uint32_t polled_tests(void)
     if (MTIMECMP_HI != 0x0BADCAFEu || MTIMECMP_LO != 0x11223344u)
         err |= E_CMP_RW;
 
-    REG8(0x80000019u) = 0xABu;
+    REG8(0x80000309u) = 0xABu;
     if (MTIMECMP_LO != 0x1122AB44u)
         err |= E_CMP_BYTE;
-    REG16(0x8000001Au) = 0xBEEFu;
+    REG16(0x8000030Au) = 0xBEEFu;
     if (MTIMECMP_LO != 0xBEEFAB44u || MTIMECMP_HI != 0x0BADCAFEu)
         err |= E_CMP_BYTE;
-    REG8(0x8000001Fu) = 0x7Fu;
+    REG8(0x8000030Fu) = 0x7Fu;
     if (MTIMECMP_HI != 0x7FADCAFEu)
         err |= E_CMP_BYTE;
 
     MTIME_LO = 0x10u;
-    REG8(0x80000013u) = 0x7Fu;
+    REG8(0x80000303u) = 0x7Fu;
     t = MTIME_LO;
     if ((t >> 24) != 0x7Fu || (t & 0x00FFFFFFu) > 0x40u)
         err |= E_TIME_BYTE;
 
-    if (EMPTY != 0)
+    if (EMPTY != 0 || EMPTY_DEV != 0)
         err |= E_EMPTY;
 
     LED = 0x2A5u;

@@ -93,8 +93,8 @@ begin
         alias bus_addr   is <<signal dut.alu_result : std_logic_vector(31 downto 0)>>;
         alias bus_wd     is <<signal dut.write_data : std_logic_vector(31 downto 0)>>;
         alias bus_be     is <<signal dut.be : std_logic_vector(3 downto 0)>>;
-        alias mtime      is <<signal dut.mmio_inst.mtime : unsigned(63 downto 0)>>;
-        alias mtimecmp   is <<signal dut.mmio_inst.mtimecmp : unsigned(63 downto 0)>>;
+        alias mtime_v    is <<signal dut.mmio_inst.timer_inst.mtime : std_logic_vector(63 downto 0)>>;
+        alias mtimecmp_v is <<signal dut.mmio_inst.timer_inst.mtimecmp : std_logic_vector(63 downto 0)>>;
         alias mtip       is <<signal dut.mmio_inst.mtip : std_logic>>;
         alias ext_irq    is <<signal dut.mmio_inst.irq : std_logic>>;
         alias take_irq   is <<signal dut.CORE.datapath_inst.csr_inst.take_irq : std_logic>>;
@@ -142,6 +142,16 @@ begin
                 have := true;
             end if;
         end procedure;
+
+        impure function mtime return unsigned is
+        begin
+            return unsigned(mtime_v);
+        end function;
+
+        impure function mtimecmp return unsigned is
+        begin
+            return unsigned(mtimecmp_v);
+        end function;
 
         procedure check_timer is
             variable sel : std_logic_vector(2 downto 0);
@@ -200,8 +210,9 @@ begin
                 last_trap := cycles;
             end if;
 
-            hit := io_we = '1' and unsigned(bus_addr(30 downto 5)) = 0;
-            sel := bus_addr(4 downto 2);
+            hit := io_we = '1' and unsigned(bus_addr(30 downto 12)) = 0 and bus_addr(11 downto 8) = "0011"
+                and unsigned(bus_addr(7 downto 4)) = 0;
+            sel := '1' & bus_addr(3 downto 2);
             if hit and sel = "100" then
                 m_time(31 downto 0) := merge(m_time(31 downto 0), bus_wd, bus_be);
                 time_wr := time_wr + 1;

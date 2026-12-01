@@ -29,18 +29,22 @@ architecture sim of tb_mmio is
     signal mtip  : std_logic;
     signal done  : boolean := false;
 
-    constant A_LED   : natural := 16#00#;
-    constant A_SW    : natural := 16#04#;
-    constant A_HEX   : natural := 16#08#;
-    constant A_IRQ   : natural := 16#0C#;
-    constant A_MT_LO : natural := 16#10#;
-    constant A_MT_HI : natural := 16#14#;
-    constant A_MC_LO : natural := 16#18#;
-    constant A_MC_HI : natural := 16#1C#;
+    constant A_LED   : natural := 16#000#;
+    constant A_SW    : natural := 16#004#;
+    constant A_HEX   : natural := 16#100#;
+    constant A_MT_LO : natural := 16#300#;
+    constant A_MT_HI : natural := 16#304#;
+    constant A_MC_LO : natural := 16#308#;
+    constant A_MC_HI : natural := 16#30C#;
+    constant A_IRQ   : natural := 16#400#;
+    type off_arr_t is array (natural range <>) of natural;
+    constant GOOD : off_arr_t := (A_LED, A_SW, A_HEX, A_MT_LO, A_MT_HI, A_MC_LO, A_MC_HI, A_IRQ);
+    constant BAD  : off_arr_t := (16#008#, 16#0FC#, 16#104#, 16#1F0#, 16#200#, 16#204#, 16#310#, 16#3FC#,
+                                  16#404#, 16#500#, 16#800#, 16#C08#, 16#F0C#, 16#FFC#);
 
     function io(off : natural) return std_logic_vector is
     begin
-        return x"800000" & std_logic_vector(to_unsigned(off, 8));
+        return x"80000" & std_logic_vector(to_unsigned(off, 12));
     end function;
 
     function merge(old, nw : std_logic_vector(31 downto 0); b : std_logic_vector(3 downto 0)) return std_logic_vector is
@@ -101,6 +105,19 @@ begin
             return w;
         end function;
 
+        impure function rnd_good return natural is
+        begin
+            return GOOD(rnd(GOOD'length));
+        end function;
+
+        impure function rnd_any return natural is
+        begin
+            if rnd(3) = 0 then
+                return BAD(rnd(BAD'length));
+            end if;
+            return GOOD(rnd(GOOD'length));
+        end function;
+
         impure function rnd_be return std_logic_vector is
         begin
             case rnd(8) is
@@ -158,8 +175,8 @@ begin
             wait for 2 ns;
             cycles := cycles + 1;
 
-            inw := unsigned(a(30 downto 5)) = 0;
-            off := to_integer(unsigned(a(4 downto 0))) / 4 * 4;
+            inw := unsigned(a(30 downto 12)) = 0;
+            off := to_integer(unsigned(a(11 downto 0))) / 4 * 4;
             exp_rd := (others => '0');
             if inw then
                 case off is
@@ -170,7 +187,8 @@ begin
                     when A_MT_LO => exp_rd := std_logic_vector(m_time(31 downto 0)); n_tr := n_tr + 1;
                     when A_MT_HI => exp_rd := std_logic_vector(m_time(63 downto 32)); n_tr := n_tr + 1;
                     when A_MC_LO => exp_rd := std_logic_vector(m_cmp(31 downto 0));
-                    when others  => exp_rd := std_logic_vector(m_cmp(63 downto 32));
+                    when A_MC_HI => exp_rd := std_logic_vector(m_cmp(63 downto 32));
+                    when others  => null;
                 end case;
             end if;
             chk(rd = exp_rd, "rd got=0x" & to_hstring(rd) & " expected=0x" & to_hstring(exp_rd));
@@ -300,7 +318,7 @@ begin
         for i in 1 to 8 loop wr(A_LED, rnd_word, "0011"); end loop;
         for i in 1 to 8 loop wr(A_HEX, rnd_word, "0111"); end loop;
         for i in 1 to 8 loop wr(A_MC_LO, rnd_word, rnd_be); end loop;
-        for i in 1 to 8 loop wr(16#20# + 4 * rnd(8), rnd_word, "1111"); end loop;
+        for i in BAD'range loop wr(BAD(i), rnd_word, "1111"); rdc(BAD(i)); end loop;
 
         for n in 1 to N_RANDOM loop
             k := rnd(100);
@@ -310,14 +328,14 @@ begin
                     when 2 => a := io(A_MT_HI);
                     when 3 | 4 => a := io(A_MC_LO);
                     when 5 => a := io(A_MC_HI);
-                    when others => a := io(4 * rnd(4));
+                    when others => a := io(rnd_good);
                 end case;
             elsif k < 60 then
-                a := io(4 * rnd(8) + rnd(4));
+                a := io(rnd_any + rnd(4));
             elsif k < 70 then
                 a := rnd_word;
             else
-                a := io(4 * rnd(8));
+                a := io(rnd_any);
                 a(31) := std_logic(to_unsigned(rnd(2), 1)(0));
             end if;
             if rnd(20) = 0 then bt := not bt; end if;

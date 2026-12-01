@@ -10,7 +10,7 @@ static uint32_t fake_led, fake_sw;
 #define WREN_REG32(a) (*(volatile uint32_t *)(a))
 #define LED WREN_REG32(0x80000000u)
 #define SW  WREN_REG32(0x80000004u)
-#define IRQ WREN_REG32(0x8000000Cu)
+#define IRQ WREN_REG32(0x80000400u)
 #define IRQ_CLEAR 1u
 #define IRQ_SET   2u
 #endif
