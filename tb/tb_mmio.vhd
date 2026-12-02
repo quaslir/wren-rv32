@@ -17,6 +17,7 @@ architecture sim of tb_mmio is
     signal clk   : std_logic := '0';
     signal rst   : std_logic := '1';
     signal we    : std_logic := '0';
+    signal re    : std_logic := '0';
     signal addr  : std_logic_vector(31 downto 0) := x"80000000";
     signal wd    : std_logic_vector(31 downto 0) := (others => '0');
     signal be    : std_logic_vector(3 downto 0) := "0000";
@@ -66,6 +67,7 @@ begin
             clk   => clk,
             rst   => rst,
             we    => we,
+            re    => re,
             addr  => addr,
             wd    => wd,
             be    => be,

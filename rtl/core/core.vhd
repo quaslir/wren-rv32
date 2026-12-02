@@ -16,7 +16,8 @@ entity core is
         mem_write  : out std_logic;
         write_data : out std_logic_vector(31 downto 0);
         be         : out std_logic_vector(3 downto 0);
-        misaligned : out std_logic
+        misaligned : out std_logic;
+        mem_read: out std_logic
     );
 end entity core;
 
@@ -92,7 +93,8 @@ begin
             result_src_m => result_src_m,
             load_e => load_e,
             valid_e => valid_e,
-            funct3_e => funct3_e
+            funct3_e => funct3_e,
+            mem_read => mem_read
         );
 
     datapath_inst : entity work.datapath

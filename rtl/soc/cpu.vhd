@@ -39,6 +39,8 @@ architecture synth of cpu is
     signal imem_addr: std_logic_vector(31 downto 0) := (others => '0');
     signal io_rd_w: std_logic_vector(31 downto 0) := (others => '0');
     signal is_io_w: std_logic := '0';
+    signal io_re: std_logic := '0';
+    signal mem_read: std_logic := '0';
 begin
 
 
@@ -66,7 +68,9 @@ CORE : entity work.core  -- RISC-V core
         mem_write  => mem_write,
         write_data => write_data,
         be         => be,
-        misaligned => out_open
+        misaligned => out_open,
+        mem_read => mem_read
+
     );
 
     
@@ -96,6 +100,7 @@ CORE : entity work.core  -- RISC-V core
                 clk     => clk,
                 rst     => rst,
                 we      => io_we,
+                re => io_re,
                 addr    => alu_result,
                 wd      => write_data,
                 be      => be,
@@ -114,5 +119,5 @@ ram_we <= mem_write and not alu_result(31);  -- addr bit 31 = 0 -> RAM
 io_we <= mem_write and alu_result(31);  -- addr bit 31 = 1 -> I/O
 read_data <= io_rd_w when is_io_w = '1' else ram_rd;  -- read from I/O or RAM
 result <= alu_result;
-        
+io_re <= mem_read and alu_result(31);
 end architecture synth;

@@ -36,6 +36,7 @@ architecture sim of tb_core is
     signal write_data : std_logic_vector(31 downto 0);
     signal be         : std_logic_vector(3 downto 0);
     signal misaligned : std_logic;
+    signal mem_read   : std_logic;
     signal irq        : std_logic := '0';
     signal mtip       : std_logic := '0';
     signal done       : boolean := false;
@@ -206,6 +207,7 @@ begin
             write_data => write_data,
             be         => be,
             misaligned => misaligned,
+            mem_read   => mem_read,
             irq        => irq,
             mtip       => mtip
         );

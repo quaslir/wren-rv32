@@ -41,6 +41,7 @@ architecture sim of tb_controller is
     signal result_src_m : std_logic_vector(2 downto 0);
     signal valid_e      : std_logic;
     signal funct3_e     : std_logic_vector(2 downto 0);
+    signal mem_read     : std_logic;
     signal done         : boolean := false;
 
     type exp_t is record
@@ -174,7 +175,8 @@ begin
             funct3_m     => funct3_m,
             result_src_m => result_src_m,
             valid_e      => valid_e,
-            funct3_e     => funct3_e
+            funct3_e     => funct3_e,
+            mem_read     => mem_read
         );
 
     stim : process
@@ -318,9 +320,11 @@ begin
             if st_m.bubble then
                 bit_chk(mem_write, '0', "M bubble", "mem_write");
                 bit_chk(reg_write_m, '0', "M bubble", "reg_write_m");
+                bit_chk(mem_read, '0', "M bubble", "mem_read");
             else
                 bit_chk(mem_write, st_m.e.mem_write and not st_m.mis, "M", "mem_write");
                 bit_chk(reg_write_m, st_m.e.reg_write and not st_m.mis, "M", "reg_write_m");
+                bit_chk(mem_read, st_m.e.mem_access and st_m.e.reg_write and not st_m.mis, "M", "mem_read");
                 if st_m.e.reg_write = '1' then
                     vec_chk(result_src_m, st_m.e.result_src, "M", "result_src_m");
                 end if;

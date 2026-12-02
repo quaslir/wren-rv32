@@ -26,7 +26,8 @@ entity controller is
         funct3_m                                : out std_logic_vector(2 downto 0);
         result_src_m                            : out std_logic_vector(2 downto 0);
         valid_e                                 : out std_logic;
-        funct3_e                                : out std_logic_vector(2 downto 0)
+        funct3_e                                : out std_logic_vector(2 downto 0);
+        mem_read: out std_logic
     );
 end entity controller;
 
@@ -63,7 +64,7 @@ architecture synth of controller is
     signal alu_src_a_e  : std_logic                    := '0';
 
     signal mem_write_m : std_logic := '0';
-
+    signal mem_read_m : std_logic:='0';
     signal reg_write_w : std_logic := '0';
     signal reg_write_m_raw: std_logic := '0';
     signal funct3_e_raw : std_logic_vector(2 downto 0) := (others => '0');
@@ -123,11 +124,18 @@ begin
                 mem_write_m  <= '0';
                 funct3_m     <= (others => '0');
                 result_src_m <= (others => '0');
+                mem_read_m <= '0';
+                
             else
                 reg_write_m_raw  <= reg_write_e and not mis and not take_irq;
                 mem_write_m  <= mem_write_e and not mis and not take_irq;
                 funct3_m     <= funct3_e_raw;
                 result_src_m <= result_src_e;
+                if result_src_e = "001" and mis = '0' and take_irq = '0' then
+                    mem_read_m <= '1';
+                else
+                    mem_read_m <= '0';
+                end if;
             end if;
         end if;
     end process;
@@ -186,5 +194,7 @@ begin
     funct3_e   <= funct3_e_raw;
     reg_write_m <= reg_write_m_raw;
     valid_e <= valid_e_raw;
+  
+    mem_read <= mem_read_m;
 end architecture synth;
 

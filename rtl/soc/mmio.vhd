@@ -11,6 +11,7 @@ entity mmio is
         clk   : in  std_logic;
         rst   : in  std_logic;
         we    : in  std_logic;
+        re: in std_logic;
         addr  : in  std_logic_vector(31 downto 0);
         wd    : in  std_logic_vector(31 downto 0);
         be    : in  std_logic_vector(3 downto 0);
@@ -124,7 +125,7 @@ begin
                 reg    => addr(7 downto 2),
                 wd     => wd,
                 be     => be,
-                re     => '0',
+                re     => re,
                 rx     => uart_rx,
                 rd     => uart_rd,
                 tx     => uart_tx,
