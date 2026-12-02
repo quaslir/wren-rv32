@@ -2,8 +2,8 @@
 # Without this file Quartus assumes a 1 GHz clock and the fitter
 # burns time chasing an unreachable target.
 
-# 50 MHz board oscillator
-create_clock -name clk -period 20.000 [get_ports clk]
+# 40 MHz board oscillator
+create_clock -name clk -period 16.000 [get_ports clk]
 
 derive_clock_uncertainty
 

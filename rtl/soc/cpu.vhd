@@ -3,7 +3,9 @@ use ieee.std_logic_1164.all;
 entity cpu is
     generic(
         INIT_FILE : string := "sw/main.hex";
-        MEM_DEPTH: positive := 128
+        MEM_DEPTH: positive := 128;
+        CLK_HZ : positive := 40_000_000;
+        BAUD   : positive := 115_200
     );
     port(
         clk    : in  std_logic;
@@ -86,6 +88,10 @@ CORE : entity work.core  -- RISC-V core
             rd_a   => instr
         );
         mmio_inst : entity work.mmio
+        generic map(
+                CLK_HZ => CLK_HZ,
+                BAUD   => BAUD
+            )
             port map(
                 clk     => clk,
                 rst     => rst,

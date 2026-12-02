@@ -3,6 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity mmio is
+     generic(
+        CLK_HZ : positive := 40_000_000;
+        BAUD   : positive := 115_200
+    );
     port(
         clk   : in  std_logic;
         rst   : in  std_logic;
@@ -108,6 +112,10 @@ begin
 
 
         uart_inst : entity work.uart
+         generic map(
+                CLK_HZ => CLK_HZ,
+                BAUD   => BAUD
+         )
             port map(
                 clk    => clk,
                 rst    => rst,
