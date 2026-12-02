@@ -82,6 +82,7 @@ elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gc
     [ -x ./irq.sh ]   && program irq   ./irq.sh
     [ -x ./timer.sh ] && program timer ./timer.sh
     [ -x ./uart.sh ]  && program uart  ./uart.sh
+    [ -x ./uart_echo.sh ] && program uart_echo ./uart_echo.sh
 else
     echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"
 fi

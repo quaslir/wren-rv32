@@ -8,6 +8,8 @@ entity tb_cpu_uart is
         EXPECTED   : integer  := 0;
         MEM_DEPTH  : positive := 1024;
         DIV        : positive := 8;
+        MODE       : natural  := 0;
+        RX_GAP     : natural  := 0;
         MAX_CYCLES : positive := 300000
     );
 end entity tb_cpu_uart;
@@ -15,11 +17,23 @@ end entity tb_cpu_uart;
 architecture sim of tb_cpu_uart is
     constant T        : time := 10 ns;
     constant HALT_BEQ : std_logic_vector(31 downto 0) := x"00000063";
-    constant TEXT     : string := "hello from wren" & CR & LF
+    constant RX_TEXT  : string := "Hello, wren! 0123456789 abcdefghijklmnopqrstuvwxyz ~{|}.";
+    function pick(m : natural; a, b : string) return string is
+    begin
+        if m = 0 then return a; else return b; end if;
+    end function;
+    function pick_n(m : natural; a, b : natural) return natural is
+    begin
+        if m = 0 then return a; else return b; end if;
+    end function;
+    constant HELLO    : string := "hello from wren" & CR & LF
                                 & "div=" & integer'image(DIV) & CR & LF
                                 & "fib(20)=6765" & CR & LF
                                 & "hex=0xC0FFEE42" & CR & LF
                                 & "bye" & CR & LF;
+    constant ECHO     : string := "echo" & CR & LF & RX_TEXT & CR & LF & "bye" & CR & LF;
+    constant TEXT     : string := pick(MODE, HELLO, ECHO);
+    constant RET      : natural := pick_n(MODE, TEXT'length, RX_TEXT'length);
 
     signal clk     : std_logic := '0';
     signal rst     : std_logic := '1';
@@ -28,6 +42,10 @@ architecture sim of tb_cpu_uart is
     signal hex     : std_logic_vector(23 downto 0);
     signal uart_tx : std_logic;
     signal done    : boolean := false;
+    signal uart_rx : std_logic := '1';
+    signal rx_go   : boolean := false;
+    signal rx_sent : natural := 0;
+
 
     function show(c : character) return string is
     begin
@@ -57,9 +75,39 @@ begin
             result  => result,
             led     => led,
             hex     => hex,
-            uart_rx => '1',
+            uart_rx => uart_rx,
             uart_tx => uart_tx
         );
+
+    rx_drv : process
+        variable b : std_logic_vector(7 downto 0);
+    begin
+        uart_rx <= '1';
+        if MODE = 0 then
+            wait;
+        end if;
+        wait until rx_go;
+        for i in RX_TEXT'range loop
+            b := std_logic_vector(to_unsigned(character'pos(RX_TEXT(i)), 8));
+            for k in 0 to 9 loop
+                if k = 0 then
+                    uart_rx <= '0';
+                elsif k = 9 then
+                    uart_rx <= '1';
+                else
+                    uart_rx <= b(k - 1);
+                end if;
+                for c in 1 to DIV loop
+                    wait until rising_edge(clk);
+                end loop;
+            end loop;
+            for c in 1 to RX_GAP loop
+                wait until rising_edge(clk);
+            end loop;
+            rx_sent <= rx_sent + 1;
+        end loop;
+        wait;
+    end process;
 
     stim : process
         alias pc        is <<signal dut.pc : std_logic_vector(31 downto 0)>>;
@@ -179,6 +227,9 @@ begin
                                  & to_hstring(shreg) & "), expected '" & show(TEXT(nrx)) & "'");
                         end if;
                         in_frame := false;
+                        if c = LF and not rx_go then
+                            rx_go <= true;
+                        end if;
                     end if;
                 end if;
                 fpos := fpos + 1;
@@ -193,9 +244,9 @@ begin
         if nrx /= TEXT'length then
             fail("received " & integer'image(nrx) & " chars, expected " & integer'image(TEXT'length));
         end if;
-        if a0 /= std_logic_vector(to_unsigned(TEXT'length, 32)) then
-            fail("main returned 0x" & to_hstring(a0) & " (chars sent by the program), expected "
-                 & integer'image(TEXT'length));
+        if a0 /= std_logic_vector(to_unsigned(RET, 32)) then
+            fail("main returned 0x" & to_hstring(a0) & ", expected " & integer'image(RET)
+                 & " (0xBAD000nn = OVERRUN/FRAME_ERR seen nn times)");
         end if;
 
         report "tb_cpu_uart: received """ & received & """";
