@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 LOG_DIR="${LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
 
-SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer)
+SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart)
 
 rm -f work-obj08.cf
 if ! ghdl -i --std=08 rtl/*/*.vhd tb/*.vhd; then
@@ -81,6 +81,7 @@ elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gc
     [ -x ./io.sh ]    && program io    ./io.sh
     [ -x ./irq.sh ]   && program irq   ./irq.sh
     [ -x ./timer.sh ] && program timer ./timer.sh
+    [ -x ./uart.sh ]  && program uart  ./uart.sh
 else
     echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"
 fi

@@ -38,7 +38,7 @@ jobs:
           riscv64-unknown-elf-gcc -march=rv32i -mabi=ilp32 -print-libgcc-file-name
           riscv64-unknown-elf-gcc -march=rv32i_zicsr -mabi=ilp32 -print-libgcc-file-name
       - name: Make scripts executable
-        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh
+        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh uart.sh
       - name: Run testbenches
         run: NO_PROGRAMS=1 ./run_tests.sh
       - name: C program on wren (ctest)
@@ -53,6 +53,9 @@ jobs:
       - name: Interrupts on wren (irq, random button presses)
         if: ${{ !cancelled() }}
         run: N_RUNS=5 ./irq.sh
+      - name: UART output on wren (uart)
+        if: ${{ !cancelled() }}
+        run: ./uart.sh
       - name: Upload testbench logs
         if: failure()
         uses: actions/upload-artifact@v4

@@ -1,6 +1,6 @@
 #include "wren.h"
 
-#define UNMAPPED WREN_REG32(WREN_IO_BASE + 0x200u)
+#define UNMAPPED WREN_REG32(WREN_IO_BASE + 0x500u)
 
 static uint32_t fib(uint32_t n)
 {

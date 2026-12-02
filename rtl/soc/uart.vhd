@@ -21,7 +21,7 @@ end entity uart;
 
 
 architecture synth of uart is
-signal div: unsigned(15 downto 0) := to_unsigned(434, 16);
+signal div: unsigned(15 downto 0) := to_unsigned(347, 16);
 signal shreg: std_logic_vector(9 downto 0) := (others => '1');
 signal cnt: unsigned(15 downto 0) := (others => '0');
 signal nbit: unsigned(3 downto 0) := (others => '0');
@@ -39,14 +39,13 @@ begin
     process(clk) begin
         if rising_edge(clk) then
             if rst = '1' then
-                div <= to_unsigned(434, 16);
+                div <= to_unsigned(347, 16);
                 shreg <= (others => '1');
                 busy <= '0';
                 cnt <= (others => '0');
                 nbit <= (others => '0');
 
             else
-
 
                 if wr = '1' and reg = "000011" then
                     if be(0) = '1' then

@@ -12,6 +12,8 @@ entity mmio is
         be    : in  std_logic_vector(3 downto 0);
         sw_in : in  std_logic_vector(9 downto 0);
         btn   : in  std_logic;
+        uart_rx: in std_logic := '1'; 
+        uart_tx: out std_logic;
         rd    : out std_logic_vector(31 downto 0);
         led   : out std_logic_vector(9 downto 0);
         hex   : out std_logic_vector(23 downto 0);
@@ -29,9 +31,11 @@ architecture synth of mmio is
     signal in_range  : std_logic                     := '0';
     signal sel_timer : std_logic                     := '0';
     signal sel_gpio  : std_logic                     := '0';
+    signal sel_uart: std_logic := '0';
     signal gpio_rd   : std_logic_vector(31 downto 0) := (others => '0');
     signal hex_rd    : std_logic_vector(31 downto 0) := (others => '0');
     signal timer_rd  : std_logic_vector(31 downto 0) := (others => '0');
+    signal uart_rd: std_logic_vector(31 downto 0) := (others => '0');
 
 begin
     in_range <= '1' when unsigned(addr(30 downto 12)) = 0 else -- I/O window 0x80000000..0x8000000F
@@ -43,6 +47,10 @@ begin
     sel_irq <= '1' when in_range = '1' and addr(11 downto 8) = "0100" else -- 0x8000000C: irq control/status
                '0';
     sel_timer <= '1' when in_range = '1' and addr(11 downto 8) = "0011" else '0';
+
+    sel_uart <= '1' when in_range = '1' and addr(11 downto 8) = "0010" else '0';
+
+
 
     gpio_inst : entity work.gpio
         port map(
@@ -98,9 +106,28 @@ begin
             mtip => mtip
         );
 
+
+        uart_inst : entity work.uart
+            port map(
+                clk    => clk,
+                rst    => rst,
+                sel    => sel_uart,
+                we     => we,
+                reg    => addr(7 downto 2),
+                wd     => wd,
+                be     => be,
+                re     => '0',
+                rx     => uart_rx,
+                rd     => uart_rd,
+                tx     => uart_tx,
+                rx_irq => open
+            );
+        
+
     rd <= gpio_rd when sel_gpio = '1' else -- I/O read mux
           hex_rd when sel_hex = '1' else
           irq_rd when sel_irq = '1' else
           timer_rd when sel_timer = '1' else
+          uart_rd when sel_uart = '1' else
           (others => '0');
 end architecture synth;

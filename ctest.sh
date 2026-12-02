@@ -6,6 +6,7 @@ NAME="$(basename "${SRC%.*}")"
 OUT="${OUT:-build/$NAME}"
 MEM_WORDS="${MEM_WORDS:-1024}"
 OPT="${OPT:--O1}"
+CFLAGS="${CFLAGS:-}"
 CPU_GENERICS="${CPU_GENERICS:--gMEM_DEPTH=$MEM_WORDS}"
 STOP_TIME="${STOP_TIME:-50ms}"
 NO_SIM="${NO_SIM:-0}"
@@ -71,7 +72,7 @@ EOF
 echo "unified memory: $MEM_BYTES bytes (MEM_WORDS=$MEM_WORDS), code+data from 0, stack from $MEM_BYTES down"
  
 step "compile ($CC $OPT)"
-"$CC" "${ARCH[@]}" "$OPT" -ffreestanding -fno-builtin -fno-jump-tables \
+"$CC" "${ARCH[@]}" "$OPT" $CFLAGS -ffreestanding -fno-builtin -fno-jump-tables \
     -fno-tree-loop-distribute-patterns -fstack-usage -Wall -Wextra \
     -nostdlib -nostartfiles -T "$OUT/link.ld" \
     "$OUT/start.s" "$SRC" -lgcc -o "$OUT/$NAME.elf"

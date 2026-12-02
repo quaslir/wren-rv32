@@ -5,6 +5,8 @@ use ieee.math_real.all;
 
 entity tb_uart is
     generic(
+        CLK_HZ   : positive := 40_000_000;
+        BAUD     : positive := 115_200;
         N_RANDOM : natural  := 40;
         SEED1    : positive := 17;
         SEED2    : positive := 59
@@ -12,7 +14,9 @@ entity tb_uart is
 end entity tb_uart;
 
 architecture sim of tb_uart is
-    constant T : time := 10 ns;
+    constant T    : time := 10 ns;
+    constant DIV0 : natural := (CLK_HZ + BAUD / 2) / BAUD;
+    constant DIV0_V : std_logic_vector(31 downto 0) := std_logic_vector(to_unsigned(DIV0, 32));
 
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
@@ -53,7 +57,7 @@ begin
         variable s2     : positive := SEED2;
         variable r      : real;
         variable v      : std_logic_vector(31 downto 0);
-        variable cur_div : natural := 434;
+        variable cur_div : natural := DIV0;
         variable inj    : integer;
         variable bt     : std_logic_vector(7 downto 0);
 
@@ -222,7 +226,7 @@ begin
         rst <= '0';
 
         expect_reg(1, x"00000000", "reset STATUS");
-        expect_reg(3, x"000001B2", "reset DIV (434)");
+        expect_reg(3, DIV0_V, "reset DIV (CLK_HZ / BAUD = " & integer'image(DIV0) & ")");
         expect_reg(0, x"00000000", "TXDATA reads 0");
         expect_reg(2, x"00000000", "RXDATA reads 0 in step 1");
         for i in 4 to 63 loop
@@ -298,8 +302,8 @@ begin
         set_div(16);
         send(x"C3", "DIV=16");
 
-        set_div(434);
-        send(x"4B", "DIV=434 (115200 at 50 MHz)");
+        set_div(DIV0);
+        send(x"4B", "DIV=" & integer'image(DIV0) & " (" & integer'image(BAUD) & " baud at " & integer'image(CLK_HZ) & " Hz)");
 
         for n in 1 to N_RANDOM loop
             set_div(4 + rnd(21));
@@ -323,7 +327,7 @@ begin
         rst <= '0';
         if tx /= '1' then fail("tx must be 1 right after reset in the middle of a frame"); end if;
         expect_reg(1, x"00000000", "STATUS after reset in the middle of a frame");
-        expect_reg(3, x"000001B2", "DIV after reset in the middle of a frame");
+        expect_reg(3, DIV0_V, "DIV after reset in the middle of a frame");
         idle(100, "after reset in the middle of a frame");
         set_div(4);
         send(x"96", "first frame after reset");

@@ -24,6 +24,10 @@
 #define MTIMECMP_LO_ADDR (TIMER_BASE + 0x08u)
 #define MTIMECMP_HI_ADDR (TIMER_BASE + 0x0Cu)
 #define IRQ_ADDR         (IRQC_BASE + 0x00u)
+#define UART_TXDATA_ADDR (UART_BASE + 0x00u)
+#define UART_STATUS_ADDR (UART_BASE + 0x04u)
+#define UART_RXDATA_ADDR (UART_BASE + 0x08u)
+#define UART_DIV_ADDR    (UART_BASE + 0x0Cu)
 
 #define LED         WREN_REG32(LED_ADDR)
 #define SW          WREN_REG32(SW_ADDR)
@@ -33,11 +37,58 @@
 #define MTIMECMP_LO WREN_REG32(MTIMECMP_LO_ADDR)
 #define MTIMECMP_HI WREN_REG32(MTIMECMP_HI_ADDR)
 #define IRQ         WREN_REG32(IRQ_ADDR)
+#define UART_TXDATA WREN_REG32(UART_TXDATA_ADDR)
+#define UART_STATUS WREN_REG32(UART_STATUS_ADDR)
+#define UART_RXDATA WREN_REG32(UART_RXDATA_ADDR)
+#define UART_DIV    WREN_REG32(UART_DIV_ADDR)
 
 #define LED_MASK  0x3FFu
 #define SW_MASK   0x3FFu
 #define HEX_MASK  0xFFFFFFu
 #define IRQ_CLEAR 1u
 #define IRQ_SET   2u
+#define UART_TX_BUSY  1u
+#define UART_DIV_MASK 0xFFFFu
+#define WREN_CLK_HZ   40000000u
+#define UART_DIV_115200 ((WREN_CLK_HZ + 57600u) / 115200u)
+
+static inline void uart_putc(char c)
+{
+    while (UART_STATUS & UART_TX_BUSY) {
+    }
+    UART_TXDATA = (uint8_t)c;
+}
+
+static inline uint32_t uart_puts(const char *s)
+{
+    uint32_t n = 0;
+    while (*s) {
+        uart_putc(*s++);
+        n++;
+    }
+    return n;
+}
+
+static inline uint32_t uart_puthex(uint32_t v)
+{
+    for (int sh = 28; sh >= 0; sh -= 4) {
+        uart_putc("0123456789ABCDEF"[(v >> sh) & 0xFu]);
+    }
+    return 8;
+}
+
+static inline uint32_t uart_putdec(uint32_t v)
+{
+    char buf[10];
+    uint32_t n = 0;
+    do {
+        buf[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v);
+    for (uint32_t i = n; i > 0; i--) {
+        uart_putc(buf[i - 1]);
+    }
+    return n;
+}
 
 #endif

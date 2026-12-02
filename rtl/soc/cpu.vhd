@@ -12,7 +12,9 @@ entity cpu is
         sw_in : in std_logic_vector(9 downto 0) := (others => '0');  -- board switches
         result : out std_logic_vector(31 downto 0);  -- debug: ALU result
         led : out std_logic_vector(9 downto 0);  -- board LEDs
-        hex: out std_logic_vector(23 downto 0)  -- 7-segment display data
+        hex: out std_logic_vector(23 downto 0);  -- 7-segment display data
+        uart_rx: in std_logic := '1';
+        uart_tx: out std_logic
     );
 end entity cpu;
 
@@ -83,23 +85,24 @@ CORE : entity work.core  -- RISC-V core
             rd     => ram_rd,
             rd_a   => instr
         );
-
-    mmio_inst : entity work.mmio  -- memory-mapped I/O
-        port map(
-            clk   => clk,
-            rst   => rst,
-            we    => io_we,
-            addr  => alu_result,
-            wd    => write_data,
-            be    => be,
-            sw_in => sw_in,
-            btn   => btn,
-            rd    => io_rd,
-            led   => led,
-            hex   => hex,
-            irq   => irq,
-            mtip => mtip
-        );
+        mmio_inst : entity work.mmio
+            port map(
+                clk     => clk,
+                rst     => rst,
+                we      => io_we,
+                addr    => alu_result,
+                wd      => write_data,
+                be      => be,
+                sw_in   => sw_in,
+                btn     => btn,
+                uart_rx => uart_rx,
+                uart_tx => uart_tx,
+                rd      => io_rd,
+                led     => led,
+                hex     => hex,
+                irq     => irq,
+                mtip    => mtip
+            );
     
 ram_we <= mem_write and not alu_result(31);  -- addr bit 31 = 0 -> RAM
 io_we <= mem_write and alu_result(31);  -- addr bit 31 = 1 -> I/O

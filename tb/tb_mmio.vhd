@@ -27,6 +27,7 @@ architecture sim of tb_mmio is
     signal hex   : std_logic_vector(23 downto 0);
     signal irq   : std_logic;
     signal mtip  : std_logic;
+    signal uart_tx : std_logic;
     signal done  : boolean := false;
 
     constant A_LED   : natural := 16#000#;
@@ -39,7 +40,7 @@ architecture sim of tb_mmio is
     constant A_IRQ   : natural := 16#400#;
     type off_arr_t is array (natural range <>) of natural;
     constant GOOD : off_arr_t := (A_LED, A_SW, A_HEX, A_MT_LO, A_MT_HI, A_MC_LO, A_MC_HI, A_IRQ);
-    constant BAD  : off_arr_t := (16#008#, 16#0FC#, 16#104#, 16#1F0#, 16#200#, 16#204#, 16#310#, 16#3FC#,
+    constant BAD  : off_arr_t := (16#008#, 16#0FC#, 16#104#, 16#1F0#, 16#210#, 16#2FC#, 16#310#, 16#3FC#,
                                   16#404#, 16#500#, 16#800#, 16#C08#, 16#F0C#, 16#FFC#);
 
     function io(off : natural) return std_logic_vector is
@@ -74,7 +75,9 @@ begin
             led   => led,
             hex   => hex,
             irq   => irq,
-            mtip  => mtip
+            mtip  => mtip,
+            uart_rx => '1',
+            uart_tx => uart_tx
         );
 
     stim : process
@@ -154,6 +157,30 @@ begin
         begin
             return to_hstring(std_logic_vector(u));
         end function;
+
+        procedure ucyc(a : std_logic_vector(31 downto 0); w : std_logic; d : std_logic_vector(31 downto 0);
+                       b : std_logic_vector(3 downto 0)) is
+        begin
+            addr <= a;
+            we   <= w;
+            wd   <= d;
+            be   <= b;
+            rst  <= '0';
+            wait until rising_edge(clk);
+            wait for 1 ns;
+            we <= '0';
+            be <= "0000";
+            wait for 1 ns;
+        end procedure;
+
+        procedure uchk(ok : boolean; msg : string) is
+        begin
+            checks := checks + 1;
+            if not ok then
+                errors := errors + 1;
+                report "UART via mmio: " & msg severity error;
+            end if;
+        end procedure;
 
         procedure step(a : std_logic_vector(31 downto 0); w : std_logic; b : std_logic_vector(3 downto 0);
                        d : std_logic_vector(31 downto 0); s : std_logic_vector(9 downto 0); bt, rs : std_logic) is
@@ -352,6 +379,36 @@ begin
                 n_hold := n_hold + 1;
             end if;
         end loop;
+
+        rst <= '1'; we <= '0'; be <= "0000";
+        wait until rising_edge(clk); wait for 1 ns;
+        rst <= '0';
+        ucyc(io(16#20C#), '0', x"00000000", "0000");
+        uchk(rd = x"0000015B", "UART DIV after reset must read 0x0000015B (347 = 40 MHz / 115200) at 0x8000020C");
+        uchk(uart_tx = '1', "uart_tx must be 1 after reset");
+        ucyc(io(16#204#), '0', x"00000000", "0000");
+        uchk(rd = x"00000000", "UART STATUS after reset must read 0 at 0x80000204");
+        ucyc(io(16#20C#), '1', x"00000004", "0011");
+        ucyc(io(16#20C#), '0', x"00000000", "0000");
+        uchk(rd = x"00000004", "UART DIV write through mmio at 0x8000020C");
+        ucyc(x"80001200", '1', x"00000055", "1111");
+        uchk(uart_tx = '1', "write to 0x80001200 (outside the I/O window) must not start the UART");
+        ucyc(io(16#300#) or x"00000200", '1', x"00000055", "1111");
+        uchk(uart_tx = '1', "write to 0x80000300 must not start the UART");
+        ucyc(io(16#400#), '1', x"00000055", "1111");
+        uchk(uart_tx = '1', "write to IRQC must not start the UART");
+        ucyc(io(16#200#), '1', x"000000A6", "0001");
+        uchk(uart_tx = '0', "write to TXDATA 0x80000200 must start the frame (start bit)");
+        ucyc(io(16#204#), '0', x"00000000", "0000");
+        uchk(rd = x"00000001", "UART STATUS must read TX_BUSY=1 during the frame");
+        for i in 1 to 3 loop ucyc(io(16#000#), '0', x"00000000", "0000"); end loop;
+        uchk(uart_tx = '0', "uart_tx 4 cycles after TXDATA write (DIV=4) must be bit 0 of 0xA6 = 0");
+        for i in 1 to 4 loop ucyc(io(16#000#), '0', x"00000000", "0000"); end loop;
+        uchk(uart_tx = '1', "uart_tx 8 cycles after TXDATA write (DIV=4) must be bit 1 of 0xA6 = 1");
+        for i in 1 to 40 loop ucyc(io(16#000#), '0', x"00000000", "0000"); end loop;
+        ucyc(io(16#204#), '0', x"00000000", "0000");
+        uchk(rd = x"00000000", "UART STATUS must read 0 after the frame");
+        uchk(uart_tx = '1', "uart_tx must be 1 after the frame");
 
         report "tb_mmio: " & integer'image(cycles) & " cycles, " & integer'image(checks) & " checks, mtime writes "
             & integer'image(n_tw) & ", mtimecmp writes " & integer'image(n_cw) & ", mtime reads " & integer'image(n_tr)

@@ -10,7 +10,7 @@
 #define MTIMECMP_LO REG32(0x80000308u)
 #define MTIMECMP_HI REG32(0x8000030Cu)
 #define EMPTY       REG32(0x80000310u)
-#define EMPTY_DEV   REG32(0x80000200u)
+#define EMPTY_DEV   REG32(0x80000500u)
 
 #define csr_read(csr) ({ uint32_t v_; __asm__ volatile("csrr %0, " #csr : "=r"(v_)); v_; })
 #define csr_write(csr, v) __asm__ volatile("csrw " #csr ", %0" : : "r"(v))
