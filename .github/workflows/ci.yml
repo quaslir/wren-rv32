@@ -38,7 +38,7 @@ jobs:
           riscv64-unknown-elf-gcc -march=rv32i -mabi=ilp32 -print-libgcc-file-name
           riscv64-unknown-elf-gcc -march=rv32i_zicsr -mabi=ilp32 -print-libgcc-file-name
       - name: Make scripts executable
-        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh uart.sh uart_echo.sh
+        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh uart.sh uart_echo.sh boot.sh boot_test.sh
       - name: Run testbenches
         run: NO_PROGRAMS=1 ./run_tests.sh
       - name: C program on wren (ctest)
@@ -59,6 +59,9 @@ jobs:
       - name: UART echo on wren (uart_echo)
         if: ${{ !cancelled() }}
         run: ./uart_echo.sh
+      - name: Boot ROM loads a program over UART (boot)
+        if: ${{ !cancelled() }}
+        run: ./boot_test.sh
       - name: Upload testbench logs
         if: failure()
         uses: actions/upload-artifact@v4
