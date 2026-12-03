@@ -13,10 +13,14 @@ if [ -z "$CROSS" ]; then
 fi
 [ -n "$CROSS" ] || { echo "no RISC-V cross compiler found (set CROSS=prefix-)"; exit 1; }
 ARCH=(-march=rv32i -mabi=ilp32)
+EXTRA=()
+if "${CROSS}gcc" -fno-optimize-crc -x c -c /dev/null -o /dev/null 2>/dev/null; then
+    EXTRA+=(-fno-optimize-crc)
+fi
 ROM_BYTES=$((ROM_WORDS * 4))
 RAM_BYTES=$((RAM_WORDS * 4))
 mkdir -p "$OUT"
-"${CROSS}gcc" "${ARCH[@]}" -Os -ffreestanding -fno-builtin -fno-delete-null-pointer-checks \
+"${CROSS}gcc" "${ARCH[@]}" "${EXTRA[@]}" -Os -ffreestanding -fno-builtin -fno-delete-null-pointer-checks \
     -fno-tree-loop-distribute-patterns -Wall -Wextra -nostdlib -nostartfiles \
     -DRAM_BYTES="${RAM_BYTES}u" -DBOOT_STACK_TOP="$RAM_BYTES" $CFLAGS -Isw \
     -Wl,--defsym=ROM_BYTES="$ROM_BYTES" -T sw/boot/rom.ld \
