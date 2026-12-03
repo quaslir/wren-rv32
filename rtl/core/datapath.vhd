@@ -3,6 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity datapath is
+        generic
+        (
+            RESET_PC: std_logic_vector(31 downto 0) := (others => '0')
+        );
     port(
         clk          : in  std_logic;
         rst          : in  std_logic;
@@ -420,7 +424,8 @@ begin
 
     pc_reg_inst : entity work.pc_reg    -- program counter register
         generic map(
-            WIDTH => 32
+            WIDTH => 32,
+            RESET_PC => RESET_PC 
         )
         port map(
             clk     => clk,
@@ -565,7 +570,7 @@ begin
     rd_w      <= rd_w_raw;
     rs1_e     <= rs1_e_raw;
     valid_d   <= valid_d_int(0);
-    imem_addr <=  (others => '0') when rst = '1' else
+    imem_addr <=  RESET_PC when rst = '1' else
         pc_next when stall_f = '0' else 
         pc_int;
 end architecture synth;

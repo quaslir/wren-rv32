@@ -4,7 +4,8 @@ use ieee.numeric_std.all;
 
 entity pc_reg is
     generic(
-        WIDTH: positive := 32
+        WIDTH: positive := 32;
+        RESET_PC: std_logic_vector(WIDTH - 1 downto 0) := (others => '0')
         );
     port(
         clk : in std_logic;
@@ -23,7 +24,7 @@ begin
     begin
         if rising_edge(clk) then
             if rst = '1' then 
-                pc <= (others => '0');  -- reset to address 0
+                pc <= RESET_PC;
             elsif en = '1' then 
                 pc <= next_pc;  -- load next pc
         end if;

@@ -2,6 +2,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 entity core is
+    generic(
+        RESET_PC: std_logic_vector(31 downto 0) := (others => '0')
+        );
     port(
         clk        : in  std_logic;
         rst        : in  std_logic;
@@ -98,6 +101,9 @@ begin
         );
 
     datapath_inst : entity work.datapath
+    generic map(
+            RESET_PC => RESET_PC
+        )
         port map(
             clk          => clk,
             rst          => rst,
