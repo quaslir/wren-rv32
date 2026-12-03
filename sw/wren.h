@@ -48,6 +48,9 @@
 #define IRQ_CLEAR 1u
 #define IRQ_SET   2u
 #define UART_TX_BUSY  1u
+#define UART_RX_VALID 2u
+#define UART_OVERRUN  4u
+#define UART_FRAME_ERR 8u
 #define UART_DIV_MASK 0xFFFFu
 #define WREN_CLK_HZ   40000000u
 #define UART_DIV_115200 ((WREN_CLK_HZ + 57600u) / 115200u)
@@ -57,6 +60,13 @@ static inline void uart_putc(char c)
     while (UART_STATUS & UART_TX_BUSY) {
     }
     UART_TXDATA = (uint8_t)c;
+}
+
+static inline char uart_getc(void)
+{
+    while (!(UART_STATUS & UART_RX_VALID)) {
+    }
+    return (char)UART_RXDATA;
 }
 
 static inline uint32_t uart_puts(const char *s)
