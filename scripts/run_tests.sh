@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Runs every testbench in tb/ with GHDL (VHDL-2008).
+# Runs every testbench in tb/*/ with GHDL (VHDL-2008).
 # Exit code is non-zero if analysis fails or any testbench fails.
 # Logs: $LOG_DIR/<name>.log (default /tmp).
 # Program testbenches (tb_cpu_io, tb_cpu_irq, tb_cpu_timer) need a compiled hex and EXPECTED:
-# they run through io.sh, irq.sh, timer.sh and ctest.sh at the end, if a RISC-V gcc is installed.
+# they run through scripts/io.sh, irq.sh, timer.sh and ctest.sh at the end, if a RISC-V gcc is installed.
 # NO_PROGRAMS=1 skips that part.
 set -uo pipefail   # no -e: failures are counted, not fatal
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 LOG_DIR="${LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
@@ -14,7 +14,7 @@ mkdir -p "$LOG_DIR"
 SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart tb_cpu_boot)
 
 rm -f work-obj08.cf
-if ! ghdl -i --std=08 rtl/*/*.vhd tb/*.vhd; then
+if ! ghdl -i --std=08 rtl/*/*.vhd tb/*/*.vhd; then
     echo "FAIL  ghdl -i (import/analysis)"
     exit 1
 fi
@@ -63,27 +63,27 @@ skipped() {
     return 1
 }
 
-for tb in $(grep -hoP '^entity\s+\K\w+' tb/*.vhd); do
+for tb in $(grep -hoP '^entity\s+\K\w+' tb/*/*.vhd); do
     if skipped "$tb"; then
         continue
     fi
     run "$tb" "$tb"
 done
 
-if grep -qP '^entity\s+tb_cpu_prog\b' tb/*.vhd; then
+if grep -qP '^entity\s+tb_cpu_prog\b' tb/*/*.vhd; then
     run tb_cpu_prog tb_cpu_prog_main -gPROG=sw/main.hex -gEXPECTED=6765
 fi
 
 if [ "${NO_PROGRAMS:-0}" = "1" ]; then
     echo "SKIP  C programs (NO_PROGRAMS=1)"
 elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gcc > /dev/null; then
-    [ -x ./ctest.sh ] && program ctest ./ctest.sh
-    [ -x ./io.sh ]    && program io    ./io.sh
-    [ -x ./irq.sh ]   && program irq   ./irq.sh
-    [ -x ./timer.sh ] && program timer ./timer.sh
-    [ -x ./uart.sh ]  && program uart  ./uart.sh
-    [ -x ./uart_echo.sh ] && program uart_echo ./uart_echo.sh
-    [ -x ./boot_test.sh ] && program boot ./boot_test.sh
+    [ -x scripts/ctest.sh ] && program ctest scripts/ctest.sh
+    [ -x scripts/io.sh ]    && program io    scripts/io.sh
+    [ -x scripts/irq.sh ]   && program irq   scripts/irq.sh
+    [ -x scripts/timer.sh ] && program timer scripts/timer.sh
+    [ -x scripts/uart.sh ]  && program uart  scripts/uart.sh
+    [ -x scripts/uart_echo.sh ] && program uart_echo scripts/uart_echo.sh
+    [ -x scripts/boot_test.sh ] && program boot scripts/boot_test.sh
 else
     echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"
 fi

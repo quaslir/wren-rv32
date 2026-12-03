@@ -113,14 +113,22 @@ Fmax and resource usage on the MAX 10: to be measured.
 ```
 wren-rv32/
 ├── rtl/          VHDL sources (core, controller, datapath, hazard_unit, csr, ram, mmio, ...)
-├── tb/           testbenches; tb/data/*.hex are test fixtures
+├── tb/           testbenches, grouped like rtl/
+│   ├── common/   adder, mux*
+│   ├── core/     alu, control_unit, controller, core, csr, datapath, hazard_unit, ...
+│   ├── soc/      gpio, hex, irqc, mmio, ram, timer, uart
+│   ├── cpu/      whole-system testbenches (tb_cpu_prog, tb_cpu_io, tb_cpu_irq, tb_cpu_boot, ...)
+│   └── data/     *.hex test fixtures
 ├── sw/           programs: main.s, ctest.c, io.c, irq.c, wren.h
 ├── docs/         pipeline.svg
 ├── quartus/      Quartus project (.qpf/.qsf)
-├── run_tests.sh  runs every testbench
-├── ctest.sh      compiles a C program, runs it on the CPU, compares with the host result
-├── io.sh         io.c + tb_cpu_io
-├── irq.sh        irq.c + tb_cpu_prog + tb_cpu_irq with random button presses
+├── scripts/      build and test scripts, run from the repository root
+│   ├── run_tests.sh  runs every testbench
+│   ├── ctest.sh      compiles a C program, runs it on the CPU, compares with the host result
+│   ├── io.sh         io.c + tb_cpu_io
+│   ├── irq.sh        irq.c + tb_cpu_prog + tb_cpu_irq with random button presses
+│   ├── timer.sh, uart.sh, uart_echo.sh
+│   └── boot.sh, boot_test.sh   UART boot ROM build and test
 └── .github/workflows/ci.yml
 ```
 
@@ -129,10 +137,10 @@ wren-rv32/
 Requirements: GHDL ≥ 4.1 (`--std=08`), `riscv64-elf-gcc` (or `riscv64-unknown-elf-gcc`), a host `gcc` for expected results, GTKWave for waveforms, Quartus Prime Lite for synthesis.
 
 ```bash
-./run_tests.sh        # every testbench
-./ctest.sh            # sw/ctest.c on the CPU
-./io.sh               # memory-mapped I/O
-./irq.sh              # interrupts: software, then random button presses with 3 seeds
+scripts/run_tests.sh        # every testbench
+scripts/ctest.sh            # sw/ctest.c on the CPU
+scripts/io.sh               # memory-mapped I/O
+scripts/irq.sh              # interrupts: software, then random button presses with 3 seeds
 
 # the core against the ISS, one pipeline feature at a time
 ghdl -r --std=08 tb_core -gSTAGE=1 --ieee-asserts=disable-at-0   # no hazard logic (nops in between)

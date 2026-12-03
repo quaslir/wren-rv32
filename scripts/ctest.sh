@@ -137,7 +137,7 @@ fi
 step "simulation ($TB)"
 WORK="$OUT/ghdl"
 mkdir -p "$WORK"
-ghdl -i --std=08 --workdir="$WORK" rtl/*/*.vhd tb/*.vhd
+ghdl -i --std=08 --workdir="$WORK" rtl/*/*.vhd tb/*/*.vhd
 ghdl -m --std=08 --workdir="$WORK" "$TB"
 LOG="$OUT/sim.log"
 set +e

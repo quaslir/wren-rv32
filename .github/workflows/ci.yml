@@ -38,30 +38,30 @@ jobs:
           riscv64-unknown-elf-gcc -march=rv32i -mabi=ilp32 -print-libgcc-file-name
           riscv64-unknown-elf-gcc -march=rv32i_zicsr -mabi=ilp32 -print-libgcc-file-name
       - name: Make scripts executable
-        run: chmod +x run_tests.sh ctest.sh io.sh irq.sh timer.sh uart.sh uart_echo.sh boot.sh boot_test.sh
+        run: chmod +x scripts/*.sh
       - name: Run testbenches
-        run: NO_PROGRAMS=1 ./run_tests.sh
+        run: NO_PROGRAMS=1 scripts/run_tests.sh
       - name: C program on wren (ctest)
         if: ${{ !cancelled() }}
-        run: ./ctest.sh
+        run: scripts/ctest.sh
       - name: Memory-mapped I/O program on wren (io)
         if: ${{ !cancelled() }}
-        run: ./io.sh
+        run: scripts/io.sh
       - name: Timer on wren (timer)
         if: ${{ !cancelled() }}
-        run: ./timer.sh
+        run: scripts/timer.sh
       - name: Interrupts on wren (irq, random button presses)
         if: ${{ !cancelled() }}
-        run: N_RUNS=5 ./irq.sh
+        run: N_RUNS=5 scripts/irq.sh
       - name: UART output on wren (uart)
         if: ${{ !cancelled() }}
-        run: ./uart.sh
+        run: scripts/uart.sh
       - name: UART echo on wren (uart_echo)
         if: ${{ !cancelled() }}
-        run: ./uart_echo.sh
+        run: scripts/uart_echo.sh
       - name: Boot ROM loads a program over UART (boot)
         if: ${{ !cancelled() }}
-        run: ./boot_test.sh
+        run: scripts/boot_test.sh
       - name: Upload testbench logs
         if: failure()
         uses: actions/upload-artifact@v4

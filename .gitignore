@@ -1,4 +1,4 @@
-# Build output of ctest.sh, io.sh, irq.sh, timer.sh
+# Build output of scripts/*.sh
 build/
 
 # GHDL
