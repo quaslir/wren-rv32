@@ -32,8 +32,8 @@ begin
             rst    => rst,
             btn    => '0',
             result => result,
-            led    => open,
-            hex    => open
+            gpio_out   => open,
+            gpio_oe    => open
         );
 
     stim : process

@@ -17,10 +17,13 @@ architecture sim of tb_cpu_io is
  
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
-    signal sw_in  : std_logic_vector(9 downto 0) := (others => '0');
+    signal gpio_in  : std_logic_vector(31 downto 0) := (others => '0');
     signal result : std_logic_vector(31 downto 0);
-    signal led    : std_logic_vector(9 downto 0);
-    signal hex    : std_logic_vector(23 downto 0);
+    signal gpio_out : std_logic_vector(31 downto 0);
+    signal gpio_oe  : std_logic_vector(31 downto 0);
+
+    constant EXP_OE : std_logic_vector(31 downto 0) := x"FFE003FF";
+    constant JUNK   : std_logic_vector(31 downto 0) := x"A5B003C9";
     signal done   : boolean := false;
  
     function fib(n : natural) return unsigned is
@@ -36,16 +39,10 @@ architecture sim of tb_cpu_io is
         return a;
     end function;
  
-    function exp_led(s : std_logic_vector(9 downto 0)) return std_logic_vector is
+    function exp_out(s : std_logic_vector(9 downto 0)) return std_logic_vector is
+        variable f : unsigned(31 downto 0) := fib(to_integer(unsigned(s(4 downto 0))));
     begin
-        return '1' & s(8 downto 0);
-    end function;
- 
-    function exp_hex(s : std_logic_vector(9 downto 0)) return std_logic_vector is
-        variable n : natural := to_integer(unsigned(s(4 downto 0)));
-        variable f : unsigned(31 downto 0) := fib(n);
-    begin
-        return std_logic_vector(to_unsigned(n, 8)) & std_logic_vector(f(15 downto 0));
+        return std_logic_vector(f(10 downto 0)) & "00000000000" & '1' & s(8 downto 0);
     end function;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -59,10 +56,10 @@ begin
             clk    => clk,
             rst    => rst,
             btn    => '0',
-            sw_in  => sw_in,
-            result => result,
-            led    => led,
-            hex    => hex
+            gpio_in  => gpio_in,
+            result   => result,
+            gpio_out => gpio_out,
+            gpio_oe  => gpio_oe
         );
  
     stim : process
@@ -93,18 +90,16 @@ begin
         end procedure;
  
         procedure apply(v : std_logic_vector(9 downto 0); tag : string) is
-            variable el : std_logic_vector(9 downto 0);
-            variable eh : std_logic_vector(23 downto 0);
+            variable eo : std_logic_vector(31 downto 0);
             variable ok : boolean := false;
         begin
-            sw_in <= v;
-            el := exp_led(v);
-            eh := exp_hex(v);
+            gpio_in <= JUNK(31 downto 20) & v & JUNK(9 downto 0);
+            eo := exp_out(v);
             waited := 0;
             while waited < MAX_WAIT loop
                 tick;
                 waited := waited + 1;
-                if led = el and hex = eh then
+                if gpio_out = eo and gpio_oe = EXP_OE then
                     ok := true;
                     exit;
                 end if;
@@ -112,8 +107,8 @@ begin
             checks := checks + 1;
             if not ok then
                 errors := errors + 1;
-                report tag & ": sw=" & to_string(v) & " after " & integer'image(MAX_WAIT) & " cycles led=" & to_string(led) &
-                       " expected=" & to_string(el) & ", hex=0x" & to_hstring(hex) & " expected=0x" & to_hstring(eh)
+                report tag & ": sw=" & to_string(v) & " after " & integer'image(MAX_WAIT) & " cycles gpio_out=0x" & to_hstring(gpio_out) &
+                       " expected=0x" & to_hstring(eo) & ", gpio_oe=0x" & to_hstring(gpio_oe) & " expected=0x" & to_hstring(EXP_OE)
                     severity error;
                 return;
             end if;
@@ -123,10 +118,10 @@ begin
             for k in 1 to 200 loop
                 tick;
                 checks := checks + 1;
-                if led /= el or hex /= eh then
+                if gpio_out /= eo or gpio_oe /= EXP_OE then
                     errors := errors + 1;
-                    report tag & ": output not stable for sw=" & to_string(v) & " led=" & to_string(led) &
-                           " hex=0x" & to_hstring(hex) severity error;
+                    report tag & ": output not stable for sw=" & to_string(v) & " gpio_out=0x" & to_hstring(gpio_out) &
+                           " gpio_oe=0x" & to_hstring(gpio_oe) severity error;
                     return;
                 end if;
             end loop;
@@ -137,9 +132,9 @@ begin
         wait until rising_edge(clk);
         wait until falling_edge(clk);
         checks := checks + 1;
-        if led /= "0000000000" or hex /= x"000000" then
+        if gpio_out /= x"00000000" or gpio_oe /= x"00000000" then
             errors := errors + 1;
-            report "outputs not zero during reset: led=" & to_string(led) & " hex=0x" & to_hstring(hex) severity error;
+            report "outputs not zero during reset: gpio_out=0x" & to_hstring(gpio_out) & " gpio_oe=0x" & to_hstring(gpio_oe) severity error;
         end if;
         rst <= '0';
  

@@ -1,6 +1,7 @@
 #include "wren.h"
 
 #define UNMAPPED WREN_REG32(WREN_IO_BASE + 0x500u)
+#define OUT_MASK (LED_MASK | EXT_MASK)
 
 static uint32_t fib(uint32_t n)
 {
@@ -16,19 +17,18 @@ static uint32_t fib(uint32_t n)
 
 int main(void)
 {
-    LED = 0x200u;
+    GPIO_DIR = OUT_MASK;
+    WREN_REG8(GPIO_SET_ADDR + 1u) = 0x02u;
     for (;;) {
-        uint32_t s = SW & SW_MASK;
+        uint32_t s = SW_READ();
         uint32_t n = s & 0x1Fu;
+        uint32_t want = (fib(n) << EXT_SHIFT) | (s & 0x1FFu);
 
-        WREN_REG16(HEX_ADDR) = (uint16_t)fib(n);
-        WREN_REG8(HEX_ADDR + 2u) = (uint8_t)n;
-
-        LED = (LED & 0x200u) | (s & 0x1FFu);
+        GPIO_CLR = (EXT_MASK | 0x1FFu) & ~want;
+        GPIO_SET = want;
 
         if (UNMAPPED != 0u) {
-            LED = LED_MASK;
-            HEX = 0xBADBADu;
+            GPIO_ODR = 0xFFFFFFFFu;
         }
     }
 }

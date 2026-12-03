@@ -26,10 +26,9 @@ architecture sim of tb_cpu_irq is
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
     signal btn    : std_logic := '0';
-    signal sw_in  : std_logic_vector(9 downto 0) := (others => '0');
+    signal gpio_in  : std_logic_vector(31 downto 0) := (others => '0');
     signal result : std_logic_vector(31 downto 0);
-    signal led    : std_logic_vector(9 downto 0);
-    signal hex    : std_logic_vector(23 downto 0);
+    signal gpio_out : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -43,10 +42,10 @@ begin
             clk    => clk,
             rst    => rst,
             btn    => btn,
-            sw_in  => sw_in,
+            gpio_in  => gpio_in,
             result => result,
-            led    => led,
-            hex    => hex
+            gpio_out => gpio_out,
+            gpio_oe  => open
         );
 
     stim : process
@@ -127,14 +126,14 @@ begin
             sample;
             prev_pc := pc;
 
-            if not started and led(1) = '1' and led(0) = '0' then
+            if not started and gpio_out(1) = '1' and gpio_out(0) = '0' then
                 started := true;
             end if;
-            if started and not stopped and led(0) = '1' then
+            if started and not stopped and gpio_out(0) = '1' then
                 stopped := true;
                 btn <= '0';
                 hold := 0;
-                sw_in <= std_logic_vector(to_unsigned(pulses, 10));
+                gpio_in(19 downto 10) <= std_logic_vector(to_unsigned(pulses, 10));
             end if;
             if started and not stopped then
                 if hold > 0 then

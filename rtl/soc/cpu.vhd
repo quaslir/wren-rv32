@@ -15,12 +15,12 @@ entity cpu is
         clk     : in  std_logic;
         rst     : in  std_logic;
         btn     : in  std_logic;        -- push button (irq source)
-        sw_in   : in  std_logic_vector(9 downto 0) := (others => '0'); -- board switches
         result  : out std_logic_vector(31 downto 0); -- debug: ALU result
-        led     : out std_logic_vector(9 downto 0); -- board LEDs
-        hex     : out std_logic_vector(23 downto 0); -- 7-segment display data
+        gpio_in : in std_logic_vector(31 downto 0) := (others => '0');
+        gpio_out : out std_logic_vector(31 downto 0) := (others => '0');
         uart_rx : in  std_logic                    := '1';
-        uart_tx : out std_logic
+        uart_tx : out std_logic;
+        gpio_oe: out std_logic_vector(31 downto 0)
     );
 end entity cpu;
 
@@ -134,13 +134,13 @@ begin
             addr    => alu_result,
             wd      => write_data,
             be      => be,
-            sw_in   => sw_in,
+            gpio_in   => gpio_in,
             btn     => btn,
             uart_rx => uart_rx,
             uart_tx => uart_tx,
             rd      => io_rd,
-            led     => led,
-            hex     => hex,
+            gpio_oe     => gpio_oe,
+            gpio_out     => gpio_out,
             irq     => irq,
             mtip    => mtip
         );

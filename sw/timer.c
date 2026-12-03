@@ -4,7 +4,7 @@
 #define REG16(a) (*(volatile uint16_t *)(a))
 #define REG8(a)  (*(volatile uint8_t *)(a))
 
-#define LED         REG32(0x80000000u)
+#define LED         REG32(0x80000004u)
 #define MTIME_LO    REG32(0x80000300u)
 #define MTIME_HI    REG32(0x80000304u)
 #define MTIMECMP_LO REG32(0x80000308u)

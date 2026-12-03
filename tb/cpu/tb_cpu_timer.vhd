@@ -27,8 +27,7 @@ architecture sim of tb_cpu_timer is
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
     signal result : std_logic_vector(31 downto 0);
-    signal led    : std_logic_vector(9 downto 0);
-    signal hex    : std_logic_vector(23 downto 0);
+    signal gpio_out : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 
     function err_name(i : natural) return string is
@@ -81,8 +80,8 @@ begin
             rst    => rst,
             btn    => '0',
             result => result,
-            led    => led,
-            hex    => hex
+            gpio_out => gpio_out,
+            gpio_oe  => open
         );
 
     stim : process
@@ -291,8 +290,8 @@ begin
         if m_cmp /= ONES then
             fail("mtimecmp at the end = 0x" & to_hstring(m_cmp) & ", expected all ones (timer stopped)");
         end if;
-        if led /= got(9 downto 0) then
-            fail("LED = 0x" & to_hstring(led) & " but err(9:0) = 0x" & to_hstring(got(9 downto 0)));
+        if gpio_out /= got then
+            fail("GPIO ODR = 0x" & to_hstring(gpio_out) & " but err = 0x" & to_hstring(got));
         end if;
         for i in 0 to 31 loop
             if got(i) = '1' then

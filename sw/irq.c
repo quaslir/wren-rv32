@@ -8,8 +8,8 @@ static uint32_t fake_led, fake_sw;
 #define SW fake_sw
 #else
 #define WREN_REG32(a) (*(volatile uint32_t *)(a))
-#define LED WREN_REG32(0x80000000u)
-#define SW  WREN_REG32(0x80000004u)
+#define LED WREN_REG32(0x80000004u)
+#define SW  ((WREN_REG32(0x80000000u) >> 10) & 0x3FFu)
 #define IRQ WREN_REG32(0x80000400u)
 #define IRQ_CLEAR 1u
 #define IRQ_SET   2u

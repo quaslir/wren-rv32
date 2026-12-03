@@ -21,27 +21,29 @@ architecture sim of tb_mmio is
     signal addr  : std_logic_vector(31 downto 0) := x"80000000";
     signal wd    : std_logic_vector(31 downto 0) := (others => '0');
     signal be    : std_logic_vector(3 downto 0) := "0000";
-    signal sw_in : std_logic_vector(9 downto 0) := (others => '0');
+    signal gpio_in : std_logic_vector(31 downto 0) := (others => '0');
     signal btn   : std_logic := '0';
     signal rd    : std_logic_vector(31 downto 0);
-    signal led   : std_logic_vector(9 downto 0);
-    signal hex   : std_logic_vector(23 downto 0);
+    signal gpio_out : std_logic_vector(31 downto 0);
+    signal gpio_oe  : std_logic_vector(31 downto 0);
     signal irq   : std_logic;
     signal mtip  : std_logic;
     signal uart_tx : std_logic;
     signal done  : boolean := false;
 
-    constant A_LED   : natural := 16#000#;
-    constant A_SW    : natural := 16#004#;
-    constant A_HEX   : natural := 16#100#;
+    constant A_IDR   : natural := 16#000#;
+    constant A_ODR   : natural := 16#004#;
+    constant A_DIR   : natural := 16#008#;
+    constant A_SET   : natural := 16#010#;
+    constant A_CLR   : natural := 16#014#;
     constant A_MT_LO : natural := 16#300#;
     constant A_MT_HI : natural := 16#304#;
     constant A_MC_LO : natural := 16#308#;
     constant A_MC_HI : natural := 16#30C#;
     constant A_IRQ   : natural := 16#400#;
     type off_arr_t is array (natural range <>) of natural;
-    constant GOOD : off_arr_t := (A_LED, A_SW, A_HEX, A_MT_LO, A_MT_HI, A_MC_LO, A_MC_HI, A_IRQ);
-    constant BAD  : off_arr_t := (16#008#, 16#0FC#, 16#104#, 16#1F0#, 16#210#, 16#2FC#, 16#310#, 16#3FC#,
+    constant GOOD : off_arr_t := (A_IDR, A_ODR, A_DIR, A_SET, A_CLR, A_MT_LO, A_MT_HI, A_MC_LO, A_MC_HI, A_IRQ);
+    constant BAD  : off_arr_t := (16#00C#, 16#018#, 16#0FC#, 16#100#, 16#104#, 16#1F0#, 16#210#, 16#2FC#, 16#310#, 16#3FC#,
                                   16#404#, 16#500#, 16#800#, 16#C08#, 16#F0C#, 16#FFC#);
 
     function io(off : natural) return std_logic_vector is
@@ -71,11 +73,11 @@ begin
             addr  => addr,
             wd    => wd,
             be    => be,
-            sw_in => sw_in,
+            gpio_in => gpio_in,
             btn   => btn,
             rd    => rd,
-            led   => led,
-            hex   => hex,
+            gpio_out => gpio_out,
+            gpio_oe  => gpio_oe,
             irq   => irq,
             mtip  => mtip,
             uart_rx => '1',
@@ -86,8 +88,8 @@ begin
         variable s1      : positive := SEED1;
         variable s2      : positive := SEED2;
         variable r       : real;
-        variable m_led   : std_logic_vector(9 downto 0) := (others => '0');
-        variable m_hex   : std_logic_vector(23 downto 0) := (others => '0');
+        variable m_odr   : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_dir   : std_logic_vector(31 downto 0) := (others => '0');
         variable m_flag  : std_logic := '0';
         variable m_prev  : std_logic := '0';
         variable m_time  : unsigned(63 downto 0) := (others => '0');
@@ -185,7 +187,7 @@ begin
         end procedure;
 
         procedure step(a : std_logic_vector(31 downto 0); w : std_logic; b : std_logic_vector(3 downto 0);
-                       d : std_logic_vector(31 downto 0); s : std_logic_vector(9 downto 0); bt, rs : std_logic) is
+                       d : std_logic_vector(31 downto 0); s : std_logic_vector(31 downto 0); bt, rs : std_logic) is
             variable off      : natural;
             variable inw      : boolean;
             variable exp_rd   : std_logic_vector(31 downto 0);
@@ -198,7 +200,7 @@ begin
             we    <= w;
             be    <= b;
             wd    <= d;
-            sw_in <= s;
+            gpio_in <= s;
             btn   <= bt;
             rst   <= rs;
             wait for 2 ns;
@@ -209,9 +211,9 @@ begin
             exp_rd := (others => '0');
             if inw then
                 case off is
-                    when A_LED   => exp_rd(9 downto 0) := m_led;
-                    when A_SW    => exp_rd(9 downto 0) := s;
-                    when A_HEX   => exp_rd(23 downto 0) := m_hex;
+                    when A_IDR   => exp_rd := s;
+                    when A_ODR   => exp_rd := m_odr;
+                    when A_DIR   => exp_rd := m_dir;
                     when A_IRQ   => exp_rd(0) := m_flag;
                     when A_MT_LO => exp_rd := std_logic_vector(m_time(31 downto 0)); n_tr := n_tr + 1;
                     when A_MT_HI => exp_rd := std_logic_vector(m_time(63 downto 32)); n_tr := n_tr + 1;
@@ -221,8 +223,8 @@ begin
                 end case;
             end if;
             chk(rd = exp_rd, "rd got=0x" & to_hstring(rd) & " expected=0x" & to_hstring(exp_rd));
-            chk(led = m_led, "led got=" & to_string(led) & " expected=" & to_string(m_led));
-            chk(hex = m_hex, "hex got=0x" & to_hstring(hex) & " expected=0x" & to_hstring(m_hex));
+            chk(gpio_out = m_odr, "gpio_out got=0x" & to_hstring(gpio_out) & " expected=0x" & to_hstring(m_odr));
+            chk(gpio_oe = m_dir, "gpio_oe got=0x" & to_hstring(gpio_oe) & " expected=0x" & to_hstring(m_dir));
             chk(irq = m_flag, "irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(m_flag));
             if m_time >= m_cmp then
                 n_mtip := n_mtip + 1;
@@ -236,8 +238,8 @@ begin
             m_prev := bt;
             if rise = '1' then n_rise := n_rise + 1; end if;
             if rs = '1' then
-                m_led := (others => '0');
-                m_hex := (others => '0');
+                m_odr := (others => '0');
+                m_dir := (others => '0');
                 m_flag := '0';
                 m_time := (others => '0');
                 m_cmp := (others => '1');
@@ -250,11 +252,14 @@ begin
                 clr := false;
                 if w = '1' and inw then
                     case off is
-                        when A_LED =>
-                            if b(0) = '1' then m_led(7 downto 0) := d(7 downto 0); end if;
-                            if b(1) = '1' then m_led(9 downto 8) := d(9 downto 8); end if;
-                        when A_HEX =>
-                            m_hex := merge(x"00" & m_hex, d, b)(23 downto 0);
+                        when A_ODR =>
+                            m_odr := merge(m_odr, d, b);
+                        when A_DIR =>
+                            m_dir := merge(m_dir, d, b);
+                        when A_SET =>
+                            m_odr := merge(m_odr, m_odr or d, b);
+                        when A_CLR =>
+                            m_odr := merge(m_odr, m_odr and not d, b);
                         when A_IRQ =>
                             if b(0) = '1' and d(1) = '1' then set := true; end if;
                             if b(0) = '1' and d(0) = '1' then clr := true; end if;
@@ -287,18 +292,18 @@ begin
         procedure idle(n : natural) is
         begin
             for i in 1 to n loop
-                step(io(A_LED), '0', "0000", x"00000000", "0000000000", btn, '0');
+                step(io(A_IDR), '0', "0000", x"00000000", x"00000000", btn, '0');
             end loop;
         end procedure;
 
         procedure wr(off : natural; d : std_logic_vector(31 downto 0); b : std_logic_vector(3 downto 0) := "1111") is
         begin
-            step(io(off), '1', b, d, "0000000000", btn, '0');
+            step(io(off), '1', b, d, x"00000000", btn, '0');
         end procedure;
 
         procedure rdc(off : natural) is
         begin
-            step(io(off), '0', "0000", rnd_word, "0000000000", btn, '0');
+            step(io(off), '0', "0000", rnd_word, rnd_word, btn, '0');
         end procedure;
 
         variable a  : std_logic_vector(31 downto 0);
@@ -307,8 +312,8 @@ begin
     begin
         wait until rising_edge(clk);
         wait for 1 ns;
-        step(io(A_LED), '0', "0000", x"00000000", "0000000000", '0', '1');
-        step(io(A_LED), '0', "0000", x"00000000", "0000000000", '0', '1');
+        step(io(A_IDR), '0', "0000", x"00000000", x"00000000", '0', '1');
+        step(io(A_IDR), '0', "0000", x"00000000", x"00000000", '0', '1');
 
         for i in 1 to 5 loop rdc(A_MT_LO); end loop;
         rdc(A_MT_HI); rdc(A_MC_LO); rdc(A_MC_HI);
@@ -344,8 +349,11 @@ begin
         wr(A_MT_LO, x"FFFFFFF8");
         idle(20);
         wr(A_MT_LO, x"000000FF", "0001");
-        for i in 1 to 8 loop wr(A_LED, rnd_word, "0011"); end loop;
-        for i in 1 to 8 loop wr(A_HEX, rnd_word, "0111"); end loop;
+        for i in 1 to 8 loop wr(A_ODR, rnd_word, rnd_be); rdc(A_ODR); end loop;
+        for i in 1 to 8 loop wr(A_DIR, rnd_word, rnd_be); rdc(A_DIR); end loop;
+        for i in 1 to 8 loop wr(A_SET, rnd_word, rnd_be); rdc(A_ODR); end loop;
+        for i in 1 to 8 loop wr(A_CLR, rnd_word, rnd_be); rdc(A_ODR); end loop;
+        for i in 1 to 4 loop rdc(A_IDR); rdc(A_SET); rdc(A_CLR); end loop;
         for i in 1 to 8 loop wr(A_MC_LO, rnd_word, rnd_be); end loop;
         for i in BAD'range loop wr(BAD(i), rnd_word, "1111"); rdc(BAD(i)); end loop;
 
@@ -369,10 +377,10 @@ begin
             end if;
             if rnd(20) = 0 then bt := not bt; end if;
             if rnd(3000) = 0 then
-                step(a, '0', "0000", rnd_word, std_logic_vector(to_unsigned(rnd(1024), 10)), bt, '1');
+                step(a, '0', "0000", rnd_word, rnd_word, bt, '1');
             else
                 step(a, std_logic(to_unsigned(rnd(2), 1)(0)), rnd_be, rnd_word,
-                     std_logic_vector(to_unsigned(rnd(1024), 10)), bt, '0');
+                     rnd_word, bt, '0');
             end if;
             if rnd(500) = 0 then
                 wr(A_MT_HI, rnd_word);
