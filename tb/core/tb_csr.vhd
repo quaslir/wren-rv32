@@ -23,6 +23,7 @@ architecture sim of tb_csr is
     signal irq      : std_logic := '0';
     signal mret     : std_logic := '0';
     signal mtip     : std_logic := '0';
+    signal ecall    : std_logic := '0';
     signal pc       : std_logic_vector(31 downto 0) := (others => '0');
     signal rdata    : std_logic_vector(31 downto 0);
     signal mtvec    : std_logic_vector(31 downto 0);
@@ -56,6 +57,7 @@ begin
             mret     => mret,
             mtip     => mtip,
             pc       => pc,
+            ecall    => ecall,
             rdata    => rdata,
             mtvec    => mtvec,
             mepc     => mepc,
@@ -70,6 +72,7 @@ begin
         variable m_mtvec, m_mepc, m_mcause : w32 := (others => '0');
         variable errors, checks, cycles : natural := 0;
         variable n_ext, n_tim, n_both, n_mret, n_we, n_blocked : natural := 0;
+        variable n_ecall, n_ecall_irq, n_ecall_mie0 : natural := 0;
 
         impure function rnd(n : positive) return natural is
         begin
@@ -97,7 +100,8 @@ begin
             if errors <= 30 then
                 report "cycle " & integer'image(cycles) & " addr=0x" & to_hstring(addr) & " we=" & std_logic'image(we)
                     & " op=" & to_string(op) & " src=0x" & to_hstring(src) & " irq=" & std_logic'image(irq)
-                    & " mtip=" & std_logic'image(mtip) & " mret=" & std_logic'image(mret) & " rst=" & std_logic'image(rst)
+                    & " mtip=" & std_logic'image(mtip) & " mret=" & std_logic'image(mret) & " ecall=" & std_logic'image(ecall)
+                    & " rst=" & std_logic'image(rst)
                     & ": " & msg severity error;
             end if;
         end procedure;
@@ -124,11 +128,11 @@ begin
         end function;
 
         procedure step(a : a12; w : std_logic; o : std_logic_vector(1 downto 0); s : w32;
-                       i, t, mr : std_logic; p : w32; rs : std_logic) is
+                       i, t, mr : std_logic; p : w32; rs : std_logic; e : std_logic := '0') is
             variable old, nv : w32;
             variable ext, tim, ti : std_logic;
         begin
-            addr <= a; we <= w; op <= o; src <= s; irq <= i; mtip <= t; mret <= mr; pc <= p; rst <= rs;
+            addr <= a; we <= w; op <= o; src <= s; irq <= i; mtip <= t; mret <= mr; pc <= p; rst <= rs; ecall <= e;
             wait for 2 ns;
             cycles := cycles + 1;
 
@@ -165,6 +169,14 @@ begin
                 end if;
                 m_mpie := m_mie;
                 m_mie := '0';
+                if e = '1' then n_ecall_irq := n_ecall_irq + 1; end if;
+            elsif e = '1' then
+                m_mepc := p(31 downto 2) & "00";
+                m_mcause := x"0000000B";
+                if m_mie = '0' then n_ecall_mie0 := n_ecall_mie0 + 1; end if;
+                m_mpie := m_mie;
+                m_mie := '0';
+                n_ecall := n_ecall + 1;
             elsif mr = '1' then
                 m_mie := m_mpie;
                 m_mpie := '1';
@@ -197,6 +209,12 @@ begin
         procedure irqs(i, t : std_logic; p : w32) is
         begin
             step(A_MCAUSE, '0', "00", x"00000000", i, t, '0', p, '0');
+        end procedure;
+
+        procedure ecl(p : w32; i : std_logic := '0'; t : std_logic := '0'; mr : std_logic := '0';
+                      w : std_logic := '0'; a : a12 := A_MCAUSE) is
+        begin
+            step(a, w, RW, x"FFFFFFFF", i, t, mr, p, '0', '1');
         end procedure;
 
         procedure ret is
@@ -268,6 +286,53 @@ begin
         rd(A_MIE);
         rd(A_MCAUSE);
 
+        csrw(A_MSTATUS, RW, x"00000000");
+        csrw(A_MIE, RW, x"00000000");
+        ecl(x"00001000");
+        rd(A_MCAUSE);
+        rd(A_MEPC);
+        rd(A_MSTATUS);
+        ret;
+        rd(A_MSTATUS);
+        csrw(A_MSTATUS, RW, x"00000008");
+        ecl(x"00001104");
+        rd(A_MCAUSE);
+        rd(A_MSTATUS);
+        ret;
+        rd(A_MSTATUS);
+        ecl(x"00001203");
+        rd(A_MEPC);
+        ret;
+        csrw(A_MSTATUS, RW, x"00000008");
+        csrw(A_MIE, RW, x"00000880");
+        ecl(x"00001300", '1', '0');
+        rd(A_MCAUSE);
+        ret;
+        ecl(x"00001400", '0', '1');
+        rd(A_MCAUSE);
+        ret;
+        csrw(A_MSTATUS, RW, x"00000008");
+        ecl(x"00001500", '0', '0', '1');
+        rd(A_MSTATUS);
+        rd(A_MCAUSE);
+        ret;
+        ecl(x"00001600", '0', '0', '0', '1', A_MEPC);
+        rd(A_MEPC);
+        rd(A_MCAUSE);
+        ecl(x"00001700", '0', '0', '0', '1', A_MCAUSE);
+        rd(A_MCAUSE);
+        ecl(x"00001800", '0', '0', '0', '1', A_MSTATUS);
+        rd(A_MSTATUS);
+        ecl(x"00001900", '0', '0', '0', '1', A_MTVEC);
+        rd(A_MTVEC);
+        csrw(A_MIE, RW, x"00000000");
+        csrw(A_MSTATUS, RW, x"00000000");
+        ecl(x"00001A00", '1', '1');
+        rd(A_MCAUSE);
+        ecl(x"00001B00");
+        ret;
+        rd(A_MSTATUS);
+
         for k in 0 to 63 loop
             csrw(A_MSTATUS, RW, (31 downto 4 => '0') & std_logic(to_unsigned(k, 6)(0)) & "000");
             csrw(A_MIE, RW, (31 downto 12 => '0') & std_logic(to_unsigned(k, 6)(1)) & "000" & std_logic(to_unsigned(k, 6)(2)) & "0000000");
@@ -293,14 +358,15 @@ begin
             elsif rnd(20) = 0 then
                 csrw(A_MSTATUS, RS, x"00000008");
             else
-                step(a, rnd_sl(3), o, rnd_word, rnd_sl(4), rnd_sl(4), rnd_sl(10), rnd_word, '0');
+                step(a, rnd_sl(3), o, rnd_word, rnd_sl(4), rnd_sl(4), rnd_sl(10), rnd_word, '0', rnd_sl(12));
             end if;
         end loop;
 
         report "tb_csr: " & integer'image(cycles) & " cycles, " & integer'image(checks) & " checks, external traps "
             & integer'image(n_ext) & " (with timer pending " & integer'image(n_both) & "), timer traps " & integer'image(n_tim)
             & ", mret " & integer'image(n_mret) & ", writes " & integer'image(n_we) & ", masked requests "
-            & integer'image(n_blocked) & ", " & integer'image(errors) & " errors";
+            & integer'image(n_blocked) & ", ecall " & integer'image(n_ecall) & " (with MIE=0 " & integer'image(n_ecall_mie0)
+            & ", under irq " & integer'image(n_ecall_irq) & "), " & integer'image(errors) & " errors";
         assert errors = 0 report "tb_csr FAILED" severity failure;
         report "tb_csr PASSED";
         done <= true;

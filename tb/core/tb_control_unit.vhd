@@ -22,9 +22,10 @@ architecture sim of tb_control_unit is
     signal jalr       : std_logic;
     signal csr_we     : std_logic;
     signal mret       : std_logic;
+    signal ecall      : std_logic;
  
     type exp_t is record
-        illegal, reg_write, mem_write, branch, jump, jalr, mem_access, csr_we, mret : std_logic;
+        illegal, reg_write, mem_write, branch, jump, jalr, mem_access, csr_we, mret, ecall : std_logic;
         alu_src, alu_src_a : std_logic;
         alu_op     : std_logic_vector(3 downto 0);
         imm_src    : std_logic_vector(2 downto 0);
@@ -39,7 +40,7 @@ architecture sim of tb_control_unit is
         variable f7 : std_logic_vector(6 downto 0) := i(31 downto 25);
     begin
         e := (illegal => '0', reg_write => '0', mem_write => '0', branch => '0', jump => '0',
-              jalr => '0', mem_access => '0', csr_we => '0', mret => '0', alu_src => '0',
+              jalr => '0', mem_access => '0', csr_we => '0', mret => '0', ecall => '0', alu_src => '0',
               alu_src_a => '0', alu_op => "0000", imm_src => "000", result_src => "000",
               uses_alu => false, uses_imm => false);
         case op is
@@ -103,7 +104,10 @@ architecture sim of tb_control_unit is
                             e.csr_we := '1';
                         end if;
                     when "000" =>
-                        if i = x"30200073" then e.mret := '1'; else e.illegal := '1'; end if;
+                        if i = x"30200073" then e.mret := '1';
+                        elsif i = x"10500073" then null;
+                        elsif i = x"00000073" then e.ecall := '1';
+                        else e.illegal := '1'; end if;
                     when others =>
                         e.illegal := '1';
                 end case;
@@ -117,7 +121,7 @@ begin
         port map(instr => instr, reg_write => reg_write, alu_op => alu_op, alu_src => alu_src,
                  illegal => illegal, imm_src => imm_src, branch => branch, mem_write => mem_write,
                  result_src => result_src, mem_access => mem_access, alu_src_a => alu_src_a,
-                 jump => jump, jalr => jalr, csr_we => csr_we, mret => mret);
+                 jump => jump, jalr => jalr, csr_we => csr_we, mret => mret, ecall => ecall);
  
     stim: process
         variable errors, checks : natural := 0;
@@ -166,6 +170,7 @@ begin
             bit_chk(mem_access, e.mem_access, "mem_access");
             bit_chk(csr_we, e.csr_we, "csr_we");
             bit_chk(mret, e.mret, "mret");
+            bit_chk(ecall, e.ecall, "ecall");
             if e.reg_write = '1' then
                 chk(result_src = e.result_src, "result_src got " & to_string(result_src) & " exp " & to_string(e.result_src));
             end if;
@@ -221,6 +226,16 @@ begin
         apply(x"00100073");
         apply(x"10500073");
         apply(x"10200073");
+        for b in 0 to 31 loop
+            v := x"00000073";
+            v(b) := not v(b);
+            apply(v);
+        end loop;
+        for b in 0 to 31 loop
+            v := x"10500073";
+            v(b) := not v(b);
+            apply(v);
+        end loop;
         apply(x"30200473");
         for b in 0 to 31 loop
             v := x"30200073";

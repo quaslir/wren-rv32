@@ -29,6 +29,7 @@ architecture sim of tb_datapath is
     signal csr_we       : std_logic := '0';
     signal mret         : std_logic := '0';
     signal irq          : std_logic := '0';
+    signal ecall        : std_logic := '0';
     signal mtip         : std_logic := '0';
     signal result_src_m : std_logic_vector(2 downto 0) := "000";
     signal forward_a_e  : std_logic_vector(1 downto 0) := "00";
@@ -104,6 +105,7 @@ begin
             csr_we       => csr_we,
             mret         => mret,
             irq          => irq,
+            ecall        => ecall,
             mtip         => mtip,
             result_src_m => result_src_m,
             forward_a_e  => forward_a_e,
@@ -162,7 +164,7 @@ begin
         variable c_mie, c_mpie, c_meie, c_mtie : std_logic := '0';
         variable c_mtvec, c_mepc, c_mcause : w32 := (others => '0');
         variable c_known : boolean := false;
-        variable n_trap, n_mret, n_cwe, n_cread : natural := 0;
+        variable n_trap, n_mret, n_cwe, n_cread, n_ecall : natural := 0;
         variable n_trap_t : natural := 0;
 
         impure function rnd(n : positive) return natural is
@@ -228,7 +230,8 @@ begin
                        psrc_in : std_logic_vector(1 downto 0); fa_c, fb_c : std_logic_vector(1 downto 0);
                        sf, sd, fd, do_rst : std_logic; rdata : w32;
                        cwe_in, mr, iq, ve_in : std_logic := '0'; f3e : std_logic_vector(2 downto 0) := "001";
-                       mt : std_logic := '0') is
+                       mt : std_logic := '0'; ec_in : std_logic := '0') is
+            variable ec : std_logic;
             variable fa, fb, a, b, alu, exr, tsum, nxt : w32;
             variable k_fa, k_fb, k_a, k_b, k_alu, k_exr, k_t : boolean;
             variable psrc : std_logic_vector(1 downto 0);
@@ -285,6 +288,7 @@ begin
                 when others => cnew := cold and not csrc;
             end case;
             ti := ve and c_mie and ((iq and c_meie) or (mt and c_mtie));
+            ec := ec_in and ve;
 
             instr_f      <= v;
             alu_op       <= op;
@@ -305,6 +309,7 @@ begin
             read_data    <= rdata;
             csr_we       <= cwe;
             mret         <= mr;
+            ecall        <= ec;
             irq          <= iq;
             mtip         <= mt;
             valid_e      <= ve;
@@ -403,6 +408,12 @@ begin
                 c_mpie := c_mie;
                 c_mie := '0';
                 n_trap := n_trap + 1;
+            elsif ec = '1' then
+                c_mepc := pc_e(31 downto 2) & "00";
+                c_mcause := x"0000000B";
+                c_mpie := c_mie;
+                c_mie := '0';
+                n_ecall := n_ecall + 1;
             elsif mr = '1' then
                 c_mie := c_mpie;
                 c_mpie := '1';
@@ -480,7 +491,7 @@ begin
         variable isrc, rsrc, rsrc_m : std_logic_vector(2 downto 0);
         variable psrc, fa_c, fb_c : std_logic_vector(1 downto 0);
         variable asrc, sa, jl, rw, sf, sd, fd, rs : std_logic;
-        variable cwe, mr, iq, ve, mt : std_logic;
+        variable cwe, mr, iq, ve, mt, ec : std_logic;
         variable f3e : std_logic_vector(2 downto 0);
         variable k : natural;
     begin
@@ -547,14 +558,15 @@ begin
             mt := rnd_sl(3);
             ve := not rnd_sl(5);
             f3e := std_logic_vector(to_unsigned(rnd(8), 3));
-            step(v, op, isrc, asrc, sa, jl, rw, rsrc, rsrc_m, psrc, fa_c, fb_c, sf, sd, fd, rs, rnd_word, cwe, mr, iq, ve, f3e, mt);
+            ec := rnd_sl(12);
+            step(v, op, isrc, asrc, sa, jl, rw, rsrc, rsrc_m, psrc, fa_c, fb_c, sf, sd, fd, rs, rnd_word, cwe, mr, iq, ve, f3e, mt, ec);
         end loop;
 
         report "tb_datapath: " & integer'image(cycles) & " cycles, " & integer'image(checks) & " checks, forwarding "
             & integer'image(n_fwd) & ", stall_f " & integer'image(n_stf) & ", stall_d " & integer'image(n_std)
             & ", flush_d " & integer'image(n_fld) & ", jumps " & integer'image(n_jmp) & " (jalr " & integer'image(n_jalr)
             & "), loads " & integer'image(n_ld) & ", reg writes " & integer'image(n_w) & ", resets " & integer'image(n_rst)
-            & ", traps " & integer'image(n_trap) & " (timer " & integer'image(n_trap_t) & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
+            & ", traps " & integer'image(n_trap) & " (timer " & integer'image(n_trap_t) & "), ecall " & integer'image(n_ecall) & ", mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
             & ", csr reads " & integer'image(n_cread) & ", imem_addr checks " & integer'image(n_ia)
             & ", " & integer'image(errors) & " errors";
         assert errors = 0 report "tb_datapath FAILED" severity failure;

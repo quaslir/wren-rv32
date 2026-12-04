@@ -50,6 +50,7 @@ architecture synth of cpu is
     signal ram_instr: std_logic_vector(31 downto 0) := (others => '0');
     signal is_rom_f: std_logic := '0';
     signal is_rom_w: std_logic := '0';
+    signal ecall: std_logic := '0';
 begin
 
     process(clk)
@@ -81,7 +82,8 @@ begin
             write_data => write_data,
             be         => be,
             misaligned => out_open,
-            mem_read   => mem_read
+            mem_read   => mem_read,
+            ecall => ecall
         );
 
     MEM : entity work.ram               -- shared instruction/data memory

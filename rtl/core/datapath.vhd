@@ -32,6 +32,7 @@ entity datapath is
         funct3_e     : in  std_logic_vector(2 downto 0);
         result_src_m : in  std_logic_vector(2 downto 0);
         mtip         : in  std_logic;
+        ecall: in std_logic;
         imem_addr    : out std_logic_vector(31 downto 0);
         alu_result   : out std_logic_vector(31 downto 0);
         alu_result_e : out std_logic_vector(31 downto 0);
@@ -548,6 +549,7 @@ begin
             mret     => mret,
             mtip     => mtip and valid_e,
             pc       => pc_e,
+            ecall => ecall,
             rdata    => rdata,
             mtvec    => mtvec,
             mepc     => mepc,

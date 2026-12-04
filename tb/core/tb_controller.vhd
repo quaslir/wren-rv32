@@ -42,10 +42,11 @@ architecture sim of tb_controller is
     signal valid_e      : std_logic;
     signal funct3_e     : std_logic_vector(2 downto 0);
     signal mem_read     : std_logic;
+    signal ecall        : std_logic;
     signal done         : boolean := false;
 
     type exp_t is record
-        illegal, reg_write, mem_write, branch, jump, jalr, mem_access, csr_we, mret : std_logic;
+        illegal, reg_write, mem_write, branch, jump, jalr, mem_access, csr_we, mret, ecall : std_logic;
         alu_src, alu_src_a : std_logic;
         alu_op     : std_logic_vector(3 downto 0);
         imm_src    : std_logic_vector(2 downto 0);
@@ -54,7 +55,7 @@ architecture sim of tb_controller is
     end record;
 
     constant NONE : exp_t := (illegal => '0', reg_write => '0', mem_write => '0', branch => '0', jump => '0',
-                              jalr => '0', mem_access => '0', csr_we => '0', mret => '0', alu_src => '0', alu_src_a => '0',
+                              jalr => '0', mem_access => '0', csr_we => '0', mret => '0', ecall => '0', alu_src => '0', alu_src_a => '0',
                               alu_op => "0000", imm_src => "000", result_src => "000",
                               uses_alu => false, uses_imm => false);
 
@@ -135,7 +136,10 @@ architecture sim of tb_controller is
                             e.csr_we := '1';
                         end if;
                     when "000" =>
-                        if i = x"30200073" then e.mret := '1'; else e.illegal := '1'; end if;
+                        if i = x"30200073" then e.mret := '1';
+                        elsif i = x"10500073" then null;
+                        elsif i = x"00000073" then e.ecall := '1';
+                        else e.illegal := '1'; end if;
                     when others =>
                         e.illegal := '1';
                 end case;
@@ -176,7 +180,8 @@ begin
             result_src_m => result_src_m,
             valid_e      => valid_e,
             funct3_e     => funct3_e,
-            mem_read     => mem_read
+            mem_read     => mem_read,
+            ecall        => ecall
         );
 
     stim : process
@@ -187,6 +192,7 @@ begin
         variable st_e, st_m, st_w : stage_t := BUBBLE;
         variable n_flush, n_bub, n_mis, n_taken, n_ld, n_st, n_ill, n_rst : natural := 0;
         variable n_irq, n_mret, n_cwe, n_irq_mret, n_irq_mis : natural := 0;
+        variable n_ecall, n_irq_ecall, n_ecall_inv : natural := 0;
 
         impure function rnd(n : positive) return natural is
         begin
@@ -276,6 +282,7 @@ begin
                 bit_chk(valid_e, '0', "E bubble", "valid_e");
                 bit_chk(csr_we, '0', "E bubble", "csr_we");
                 bit_chk(mret, '0', "E bubble", "mret");
+                bit_chk(ecall, '0', "E bubble", "ecall");
                 if ti = '1' then ep := "10"; else ep := "00"; end if;
                 vec_chk(pc_src, ep, "E bubble", "pc_src");
             else
@@ -283,7 +290,11 @@ begin
                 if ti = '1' then
                     ep := "10";
                     if st_e.e.mret = '1' then n_irq_mret := n_irq_mret + 1; end if;
+                    if st_e.e.ecall = '1' and st_e.valid = '1' then n_irq_ecall := n_irq_ecall + 1; end if;
                     if mis_e = '1' then n_irq_mis := n_irq_mis + 1; end if;
+                elsif st_e.e.ecall = '1' and st_e.valid = '1' then
+                    ep := "10";
+                    n_ecall := n_ecall + 1;
                 elsif st_e.e.mret = '1' then
                     ep := "11";
                     n_mret := n_mret + 1;
@@ -300,6 +311,8 @@ begin
                 vec_chk(funct3_e, st_e.f3, "E", "funct3_e");
                 bit_chk(csr_we, st_e.e.csr_we and not ti, "E", "csr_we");
                 bit_chk(mret, st_e.e.mret and not ti, "E", "mret");
+                bit_chk(ecall, st_e.e.ecall and st_e.valid and not ti, "E", "ecall");
+                if st_e.e.ecall = '1' and st_e.valid = '0' then n_ecall_inv := n_ecall_inv + 1; end if;
                 if st_e.e.csr_we = '1' and ti = '0' then n_cwe := n_cwe + 1; end if;
                 bit_chk(load_e, st_e.e.mem_access and st_e.e.reg_write, "E", "load_e");
                 if st_e.e.reg_write = '1' then
@@ -396,6 +409,15 @@ begin
             step(x"30501073", '1', '0', "00", '0', '0', std_logic(to_unsigned(k, 6)(5)));
         end loop;
 
+        for k in 0 to 63 loop
+            step(x"00000073", std_logic(to_unsigned(k, 6)(0)), std_logic(to_unsigned(k, 6)(1)), "00",
+                 std_logic(to_unsigned(k, 6)(2)), '0', std_logic(to_unsigned(k, 6)(3)));
+            step(x"00000073", '1', '0', "00", std_logic(to_unsigned(k, 6)(4)), '0', std_logic(to_unsigned(k, 6)(5)));
+            step(x"10500073", '1', '0', "00", '0', '0', '0');
+            step(x"00000073", '1', '0', "00", '0', '0', '0');
+            step(x"30200073", '1', '0', "00", '0', '0', '0');
+        end loop;
+
         for n in 1 to N_RANDOM loop
             v := rnd_slv(32);
             if rnd(10) < 6 then
@@ -411,6 +433,8 @@ begin
                 end case;
             end if;
             if rnd(40) = 0 then v := x"30200073"; end if;
+            if rnd(40) = 0 then v := x"00000073"; end if;
+            if rnd(80) = 0 then v := x"10500073"; end if;
             if rnd(6) = 0 then fe := '1'; else fe := '0'; end if;
             if rnd(10) = 0 then
                 step(x"00000000", '0', rnd_slv(1)(0), rnd_slv(2), fe, '0', rnd_ti);
@@ -425,7 +449,8 @@ begin
             & ", taken " & integer'image(n_taken) & ", misaligned " & integer'image(n_mis) & ", loads in M " & integer'image(n_ld)
             & ", stores in M " & integer'image(n_st) & ", illegal " & integer'image(n_ill) & ", resets " & integer'image(n_rst)
             & ", take_irq " & integer'image(n_irq) & " (on mret " & integer'image(n_irq_mret) & ", on misaligned " & integer'image(n_irq_mis)
-            & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe) severity note;
+            & "), mret " & integer'image(n_mret) & ", csr writes " & integer'image(n_cwe)
+            & ", ecall " & integer'image(n_ecall) & " (under irq " & integer'image(n_irq_ecall) & ", invalid " & integer'image(n_ecall_inv) & ")" severity note;
         if errors = 0 then
             report "tb_controller: PASS (" & integer'image(checks) & " checks)" severity note;
         else

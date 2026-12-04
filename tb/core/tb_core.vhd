@@ -61,6 +61,8 @@ architecture sim of tb_core is
     constant OP_AUI : std_logic_vector(6 downto 0) := "0010111";
     constant OP_SYS : std_logic_vector(6 downto 0) := "1110011";
     constant MRET   : std_logic_vector(31 downto 0) := x"30200073";
+    constant ECALL  : std_logic_vector(31 downto 0) := x"00000073";
+    constant WFI    : std_logic_vector(31 downto 0) := x"10500073";
     constant USE_IRQ : boolean := INTERRUPTS and STAGE >= 4;
     constant HADDR  : natural := 4 * (minimum(MEM_DEPTH, 511) - 3);
     constant GAP_LO : positive := maximum(IRQ_GAP_MIN, 24);
@@ -268,6 +270,7 @@ begin
         variable n_tr, n_extra : natural := 0;
         variable n_exec, n_lu, n_taken, n_mis, n_ld, n_st, n_br, n_jmp, n_csr : natural := 0;
         variable n_trap_dut, n_trap_iss : natural := 0;
+        variable n_ecall, n_wfi : natural := 0;
         variable pend    : boolean := false;
         variable pend_pc : unsigned(31 downto 0) := (others => '0');
         variable pend_irq, pend_mtip : std_logic := '0';
@@ -607,6 +610,16 @@ begin
                 wr  := true;
                 nx  := unsigned(tg);
                 n_taken := n_taken + 1;
+            elsif v = ECALL then
+                c_mepc   := std_logic_vector(i_pc(31 downto 2)) & "00";
+                c_mcause := x"0000000B";
+                c_mpie   := c_mie;
+                c_mie    := '0';
+                nx := unsigned(c_mtvec);
+                n_ecall := n_ecall + 1;
+                n_taken := n_taken + 1;
+            elsif v = WFI then
+                n_wfi := n_wfi + 1;
             elsif v = MRET then
                 c_mie  := c_mpie;
                 c_mpie := '1';
@@ -686,11 +699,16 @@ begin
         end procedure;
     begin
         if USE_IRQ then
-            emit(enc_j(32, 0));
+            emit(enc_j(52, 0));
             emit(enc_csr(16#341#, 0, "010", 31));
             emit(enc_s(HADDR, 31, 0, "010"));
             emit(enc_csr(16#342#, 0, "010", 31));
             emit(enc_s(HADDR + 4, 31, 0, "010"));
+            emit(enc_i(-11, 31, "000", 31));
+            emit(enc_b(16, 0, 31, "001"));
+            emit(enc_csr(16#341#, 0, "010", 31));
+            emit(enc_i(4, 31, "000", 31));
+            emit(enc_csr(16#341#, 31, "001", 0));
             emit(enc_csr(16#300#, 0, "010", 31));
             emit(enc_s(HADDR + 8, 31, 0, "010"));
             emit(MRET);
@@ -729,6 +747,8 @@ begin
                 gen_pattern;
             elsif k < 72 then
                 if CSR then gen_csr; else gen_alu; end if;
+            elsif k < 74 and USE_IRQ then
+                if rnd(3) = 0 then emit(WFI); else emit(ECALL); end if;
             elsif STAGE >= 4 and k < 88 then
                 a := rnd_reg;
                 if rnd(2) = 1 then b := a; else b := rnd_reg; end if;
@@ -947,7 +967,8 @@ begin
             & ", misaligned " & integer'image(n_mis) & ", branch " & integer'image(n_br) & ", jal/jalr " & integer'image(n_jmp)
             & ", taken " & integer'image(n_taken) & ", load-use " & integer'image(n_lu) & ", csr " & integer'image(n_csr)
             & ", interrupts " & integer'image(n_trap_dut) & " (external " & integer'image(n_trap_ext) & ", timer "
-            & integer'image(n_trap_tim) & ", both pending " & integer'image(n_trap_both) & "), illegal cycles "
+            & integer'image(n_trap_tim) & ", both pending " & integer'image(n_trap_both) & "), ecall " & integer'image(n_ecall)
+            & ", wfi " & integer'image(n_wfi) & ", illegal cycles "
             & integer'image(n_dut_ill) severity note;
         if n_exec > 0 then
             report "cycles " & integer'image(end_cyc) & ", CPI x1000 = " & integer'image((1000 * end_cyc) / n_exec) severity note;

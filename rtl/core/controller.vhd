@@ -27,6 +27,7 @@ entity controller is
         result_src_m                            : out std_logic_vector(2 downto 0);
         valid_e                                 : out std_logic;
         funct3_e                                : out std_logic_vector(2 downto 0);
+        ecall: out std_logic;
         mem_read: out std_logic
     );
 end entity controller;
@@ -73,7 +74,8 @@ architecture synth of controller is
     signal mret_e   : std_logic := '0';
 
     signal valid_e_raw: std_logic := '0';
-
+    signal ecall_e: std_logic := '0';
+    signal ecall_d: std_logic := '0';
     alias size : std_logic_vector(1 downto 0) is funct3_e_raw(1 downto 0); -- access size: 00=byte, 01=half, 10=word
 begin
     process(clk)
@@ -96,6 +98,7 @@ begin
 
                 csr_we_e <= '0';
                 mret_e   <= '0';
+                ecall_e <= '0';
             else
                 reg_write_e  <= reg_write_d;
                 alu_op_e     <= alu_op_d;
@@ -112,6 +115,7 @@ begin
                 valid_e_raw      <= valid_d;
                 csr_we_e     <= csr_we_raw;
                 mret_e       <= mret_raw;
+                ecall_e <= ecall_d;
             end if;
         end if;
     end process;
@@ -167,7 +171,8 @@ begin
             jalr       => jalr_d,
             alu_src_a  => alu_src_a_d,
             csr_we     => csr_we_raw,
-            mret       => mret_raw
+            mret       => mret_raw,
+            ecall => ecall_d
         );
 
     mis <= '1' when mem_access_e = '1' and size = "01" and addr_lo(0) = '1' else -- halfword at odd address
@@ -176,11 +181,12 @@ begin
     reg_write  <= reg_write_w;          -- block reg write on misalign/irq
     mem_write  <= mem_write_m;          -- block mem write on misalign/irq
     csr_we     <= csr_we_e and not take_irq; -- irq cancels CSR write
+    ecall <= ecall_e and valid_e_raw and not take_irq;
     mret       <= mret_e and not take_irq; -- irq has priority over mret
     illegal    <= illegal_e and valid_e_raw and not take_irq; -- hide illegal on irq
     misaligned <= mis and not take_irq; -- report misalign only without irq
     taken      <= (branch_e and (funct3_e_raw(2) xor zero xor funct3_e_raw(0))) or jump_e; -- branch condition from zero flag + funct3, or any jump
-    pc_src     <= "10" when take_irq = '1' else -- irq -> mtvec
+    pc_src     <= "10" when take_irq = '1' or ecall = '1' else -- irq -> mtvec
                   "11" when mret_e = '1' else -- mret -> mepc
                   "01" when taken = '1' else -- branch/jump -> target
                   "00";                 -- pc + 4
@@ -194,7 +200,6 @@ begin
     funct3_e   <= funct3_e_raw;
     reg_write_m <= reg_write_m_raw;
     valid_e <= valid_e_raw;
-  
     mem_read <= mem_read_m;
 end architecture synth;
 
