@@ -11,25 +11,24 @@ end entity tb_pc_reg;
 
 architecture sim of tb_pc_reg is
     constant T : time := 10 ns;
+    constant RST_VEC : std_logic_vector(31 downto 0) := x"80000100";
 
     signal clk       : std_logic := '0';
     signal rst       : std_logic := '1';
     signal en        : std_logic := '1';
     signal next_pc   : std_logic_vector(31 downto 0) := (others => '0');
     signal pc        : std_logic_vector(31 downto 0);
-    signal next_pc_n : std_logic_vector(7 downto 0) := (others => '0');
-    signal pc_n      : std_logic_vector(7 downto 0);
+    signal pc_r      : std_logic_vector(31 downto 0);
     signal done      : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
 
     dut_w : entity work.pc_reg
-        generic map(WIDTH => 32)
         port map(clk => clk, rst => rst, en => en, next_pc => next_pc, pc => pc);
 
-    dut_n : entity work.pc_reg
-        generic map(WIDTH => 8)
-        port map(clk => clk, rst => rst, en => en, next_pc => next_pc_n, pc => pc_n);
+    dut_r : entity work.pc_reg
+        generic map(RESET_PC => RST_VEC)
+        port map(clk => clk, rst => rst, en => en, next_pc => next_pc, pc => pc_r);
 
     stim : process
         variable errors  : natural := 0;
@@ -38,7 +37,7 @@ begin
         variable s2      : positive := 88;
         variable r       : real;
         variable model   : std_logic_vector(31 downto 0) := (others => '0');
-        variable model_n : std_logic_vector(7 downto 0) := (others => '0');
+        variable model_r : std_logic_vector(31 downto 0) := RST_VEC;
         variable w       : std_logic_vector(31 downto 0);
         variable rv, ev  : std_logic;
         variable n_rst   : natural := 0;
@@ -71,11 +70,11 @@ begin
         begin
             checks := checks + 1;
             if pc /= model then
-                fail(tag & " WIDTH=32 pc=0x" & to_hstring(pc) & " expected=0x" & to_hstring(model));
+                fail(tag & " RESET_PC=0 pc=0x" & to_hstring(pc) & " expected=0x" & to_hstring(model));
             end if;
             checks := checks + 1;
-            if pc_n /= model_n then
-                fail(tag & " WIDTH=8 pc=0x" & to_hstring(pc_n) & " expected=0x" & to_hstring(model_n));
+            if pc_r /= model_r then
+                fail(tag & " RESET_PC=0x" & to_hstring(RST_VEC) & " pc=0x" & to_hstring(pc_r) & " expected=0x" & to_hstring(model_r));
             end if;
         end procedure;
 
@@ -83,7 +82,6 @@ begin
         begin
             wait until falling_edge(clk);
             next_pc   <= nv;
-            next_pc_n <= nv(7 downto 0);
             rst       <= rs;
             en        <= e;
             wait for T / 4;
@@ -92,10 +90,10 @@ begin
             wait for 1 ns;
             if rs = '1' then
                 model   := (others => '0');
-                model_n := (others => '0');
+                model_r := RST_VEC;
             elsif e = '1' then
                 model   := nv;
-                model_n := nv(7 downto 0);
+                model_r := nv;
             end if;
             expect(tag & " after edge");
             wait for T / 4;
@@ -105,7 +103,6 @@ begin
         rst <= '1';
         en <= '1';
         next_pc <= x"DEADBEEF";
-        next_pc_n <= x"EF";
         wait until rising_edge(clk);
         wait until rising_edge(clk);
         wait for 1 ns;
@@ -128,20 +125,19 @@ begin
         rst <= '1';
         en <= '1';
         next_pc <= x"CAFEBABE";
-        next_pc_n <= x"BE";
         wait for 1 ns;
         expect("sync reset: no change before edge");
         wait until rising_edge(clk);
         wait for 1 ns;
         model := (others => '0');
-        model_n := (others => '0');
-        expect("sync reset: zero after edge");
+        model_r := RST_VEC;
+        expect("sync reset: reset vector after edge");
         wait until falling_edge(clk);
         rst <= '0';
         wait until rising_edge(clk);
         wait for 1 ns;
         model := x"CAFEBABE";
-        model_n := x"BE";
+        model_r := x"CAFEBABE";
         expect("release reset");
 
         for n in 1 to N_RANDOM loop

@@ -76,6 +76,7 @@ architecture synth of controller is
     signal valid_e_raw: std_logic := '0';
     signal ecall_e: std_logic := '0';
     signal ecall_d: std_logic := '0';
+    signal ecall_i: std_logic := '0';
     alias size : std_logic_vector(1 downto 0) is funct3_e_raw(1 downto 0); -- access size: 00=byte, 01=half, 10=word
 begin
     process(clk)
@@ -181,12 +182,12 @@ begin
     reg_write  <= reg_write_w;          -- block reg write on misalign/irq
     mem_write  <= mem_write_m;          -- block mem write on misalign/irq
     csr_we     <= csr_we_e and not take_irq; -- irq cancels CSR write
-    ecall <= ecall_e and valid_e_raw and not take_irq;
+    ecall_i <= ecall_e and valid_e_raw and not take_irq;
     mret       <= mret_e and not take_irq; -- irq has priority over mret
     illegal    <= illegal_e and valid_e_raw and not take_irq; -- hide illegal on irq
     misaligned <= mis and not take_irq; -- report misalign only without irq
     taken      <= (branch_e and (funct3_e_raw(2) xor zero xor funct3_e_raw(0))) or jump_e; -- branch condition from zero flag + funct3, or any jump
-    pc_src     <= "10" when take_irq = '1' or ecall = '1' else -- irq -> mtvec
+    pc_src     <= "10" when take_irq = '1' or ecall_i = '1' else -- irq -> mtvec
                   "11" when mret_e = '1' else -- mret -> mepc
                   "01" when taken = '1' else -- branch/jump -> target
                   "00";                 -- pc + 4
@@ -201,5 +202,6 @@ begin
     reg_write_m <= reg_write_m_raw;
     valid_e <= valid_e_raw;
     mem_read <= mem_read_m;
+    ecall <= ecall_i;
 end architecture synth;
 

@@ -3,7 +3,7 @@
 # burns time chasing an unreachable target.
 
 # 40 MHz board oscillator
-create_clock -name clk -period 16.000 [get_ports clk]
+create_clock -name clk -period 25.000 [get_ports clk]
 
 derive_clock_uncertainty
 

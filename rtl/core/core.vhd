@@ -64,7 +64,7 @@ architecture synth of core is
     signal reg_write_m : std_logic := '0';
     signal valid_e : std_logic := '0';
     signal funct3_e: std_logic_vector(2 downto 0) := (others => '0');
-
+    signal ecall_i : std_logic := '0';
     signal funct3_w: std_logic_vector(2 downto 0) := (others => '0');
     signal addr_lo_w: std_logic_vector(1 downto 0) := (others => '0');
 begin
@@ -99,7 +99,7 @@ begin
             valid_e => valid_e,
             funct3_e => funct3_e,
             mem_read => mem_read,
-            ecall => ecall
+            ecall => ecall_i
         );
 
     datapath_inst : entity work.datapath
@@ -147,7 +147,7 @@ begin
             rd_m         => rd_m,
             rd_w         => rd_w,
             valid_d      => valid_d,
-            ecall => ecall
+            ecall => ecall_i
         );
 
 
@@ -221,5 +221,6 @@ begin
         );
 
     alu_result <= alu_result_int;       -- memory address / ALU result
+    ecall <= ecall_i;
 end architecture synth;
 

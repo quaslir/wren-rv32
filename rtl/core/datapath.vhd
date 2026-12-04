@@ -113,6 +113,9 @@ architecture synth of datapath is
     signal load_w: std_logic := '0';
 
     signal ex_result_w: std_logic_vector(31 downto 0) := (others => '0');
+
+    signal stall_d_inv: std_logic := '0';
+    signal stall_f_inv: std_logic := '0';
 begin
 
     if_id_instr : entity work.pipe_reg
@@ -135,7 +138,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            en  => not stall_d,
+            en  => stall_d_inv,
             clr => '0',
             d   => pc_int,
             q   => pc_int_d
@@ -148,7 +151,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            en  => not stall_d,
+            en  => stall_d_inv,
             clr => '0',
             d   => pc_plus4,
             q   => pc_plus4_d
@@ -161,7 +164,7 @@ begin
         port map(
             clk => clk,
             rst => rst,
-            en  => not stall_d,
+            en  => stall_d_inv,
             clr => flush_d,
             d   => "1",
             q   => valid_d_int
@@ -425,13 +428,12 @@ begin
 
     pc_reg_inst : entity work.pc_reg    -- program counter register
         generic map(
-            WIDTH => 32,
             RESET_PC => RESET_PC 
         )
         port map(
             clk     => clk,
             rst     => rst,
-            en      => not stall_f,
+            en      => stall_f_inv,
             next_pc => pc_next,
             pc      => pc_int
         );
@@ -575,4 +577,7 @@ begin
     imem_addr <=  RESET_PC when rst = '1' else
         pc_next when stall_f = '0' else 
         pc_int;
+
+stall_f_inv <= not stall_f;
+stall_d_inv <= not stall_d;
 end architecture synth;
