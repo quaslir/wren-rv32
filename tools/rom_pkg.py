@@ -35,7 +35,7 @@ def write(src, dst, words, ram_words):
         "",
         "package boot_rom_pkg is",
         f"    constant BOOT_ROM_WORDS : positive := {words};",
-        f'    constant BOOT_ROM_SRC : string := "{src_hash(ram_words, words)}";',
+        f'    constant BOOT_ROM_SRC : string := "{src_hash(ram_words, words) if ram_words is not None else "none"}";',
         "    type boot_rom_t is array (0 to BOOT_ROM_WORDS - 1) of std_logic_vector(31 downto 0);",
         "    constant BOOT_ROM : boot_rom_t := (",
     ]
@@ -62,10 +62,10 @@ def main():
     a = sys.argv[1:]
     if len(a) == 4 and a[0] == "--check":
         check(a[1], int(a[2]), int(a[3]))
-    elif len(a) == 4:
-        write(a[0], a[1], int(a[2]), int(a[3]))
+    elif len(a) in (3, 4):
+        write(a[0], a[1], int(a[2]), int(a[3]) if len(a) == 4 else None)
     else:
-        sys.exit("usage: rom_pkg.py <in.hex> <out.vhd> <rom_words> <ram_words>\n"
+        sys.exit("usage: rom_pkg.py <in.hex> <out.vhd> <rom_words> [<ram_words>]\n"
                  "       rom_pkg.py --check <pkg.vhd> <rom_words> <ram_words>")
 
 

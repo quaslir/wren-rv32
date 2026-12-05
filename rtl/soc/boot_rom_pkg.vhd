@@ -3,6 +3,7 @@ use ieee.std_logic_1164.all;
 
 package boot_rom_pkg is
     constant BOOT_ROM_WORDS : positive := 256;
+    constant BOOT_ROM_SRC : string := "30bf5e92b7a25a1b6b6d97c74935e87f4ae95410ffe0d57ff05ac2b233ffa924";
     type boot_rom_t is array (0 to BOOT_ROM_WORDS - 1) of std_logic_vector(31 downto 0);
     constant BOOT_ROM : boot_rom_t := (
         0 => x"00008137",
