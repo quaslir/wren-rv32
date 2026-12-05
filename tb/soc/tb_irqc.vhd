@@ -14,48 +14,48 @@ end entity tb_irqc;
 architecture sim of tb_irqc is
     constant T : time := 10 ns;
 
-    signal clk  : std_logic := '0';
-    signal rst  : std_logic := '1';
-    signal sel  : std_logic := '0';
-    signal we   : std_logic := '0';
-    signal reg  : std_logic_vector(5 downto 0) := (others => '0');
-    signal wd   : std_logic_vector(31 downto 0) := (others => '0');
-    signal be   : std_logic_vector(3 downto 0) := (others => '0');
-    signal btn  : std_logic := '0';
-    signal rd   : std_logic_vector(31 downto 0);
-    signal irq  : std_logic;
-    signal done : boolean := false;
+    signal clk      : std_logic := '0';
+    signal rst      : std_logic := '1';
+    signal sel      : std_logic := '0';
+    signal we       : std_logic := '0';
+    signal reg      : std_logic_vector(5 downto 0) := (others => '0');
+    signal wd       : std_logic_vector(31 downto 0) := (others => '0');
+    signal be       : std_logic_vector(3 downto 0) := (others => '0');
+    signal gpio_irq : std_logic := '0';
+    signal rx_irq   : std_logic := '0';
+    signal rd       : std_logic_vector(31 downto 0);
+    signal irq      : std_logic;
+    signal done     : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
 
     dut : entity work.irqc
         port map(
-            clk => clk,
-            rst => rst,
-            sel => sel,
-            we  => we,
-            reg => reg,
-            wd  => wd,
-            be  => be,
-            btn => btn,
-            rd  => rd,
-            irq => irq
+            clk      => clk,
+            rst      => rst,
+            sel      => sel,
+            we       => we,
+            reg      => reg,
+            wd       => wd,
+            be       => be,
+            gpio_irq => gpio_irq,
+            rx_irq   => rx_irq,
+            rd       => rd,
+            irq      => irq
         );
 
     stim : process
-        variable m_flag : std_logic := '0';
-        variable m_prev : std_logic := '0';
-        variable errors : natural := 0;
-        variable checks : natural := 0;
-        variable n_set, n_clr, n_btn, n_both : natural := 0;
+        variable m_en   : std_logic_vector(2 downto 0) := (others => '0');
+        variable m_soft : std_logic := '0';
+        variable pend   : std_logic_vector(2 downto 0);
+        variable exp_rd : std_logic_vector(31 downto 0);
+        variable exp_irq : std_logic;
+        variable errors, checks, n_irq, n_wen, n_wsoft : natural := 0;
         variable s1     : positive := SEED1;
         variable s2     : positive := SEED2;
         variable r      : real;
-        variable exp_rd : std_logic_vector(31 downto 0);
         variable v_rg   : natural;
         variable v_rs   : std_logic;
-        variable v_d    : std_logic_vector(31 downto 0);
-        variable v_bt   : std_logic;
 
         impure function rnd(n : positive) return natural is
         begin
@@ -63,11 +63,17 @@ begin
             return integer(trunc(r * real(n))) mod n;
         end function;
 
+        impure function rbit return std_logic is
+        begin
+            if rnd(2) = 1 then return '1'; end if;
+            return '0';
+        end function;
+
         impure function rnd_vec(w : positive) return std_logic_vector is
             variable v : std_logic_vector(w - 1 downto 0);
         begin
             for i in 0 to w - 1 loop
-                if rnd(2) = 1 then v(i) := '1'; else v(i) := '0'; end if;
+                v(i) := rbit;
             end loop;
             return v;
         end function;
@@ -78,106 +84,111 @@ begin
             if errors <= 20 then
                 report "@" & time'image(now) & " sel=" & std_logic'image(sel) & " we=" & std_logic'image(we)
                     & " reg=" & integer'image(to_integer(unsigned(reg))) & " be=" & to_string(be) & " wd=0x"
-                    & to_hstring(wd) & " btn=" & std_logic'image(btn) & " rst=" & std_logic'image(rst) & ": " & msg
-                    severity error;
+                    & to_hstring(wd) & " gpio_irq=" & std_logic'image(gpio_irq) & " rx_irq=" & std_logic'image(rx_irq)
+                    & " rst=" & std_logic'image(rst) & " enable=" & to_string(m_en) & " soft=" & std_logic'image(m_soft)
+                    & ": " & msg severity error;
             end if;
         end procedure;
 
         procedure check_out is
         begin
-            if to_integer(unsigned(reg)) = 0 then
-                exp_rd := (31 downto 1 => '0') & m_flag;
-            else
-                exp_rd := (others => '0');
-            end if;
+            pend := m_soft & rx_irq & gpio_irq;
+            case to_integer(unsigned(reg)) is
+                when 0      => exp_rd := (31 downto 3 => '0') & pend;
+                when 1      => exp_rd := (31 downto 3 => '0') & m_en;
+                when 2      => exp_rd := (31 downto 1 => '0') & m_soft;
+                when others => exp_rd := (others => '0');
+            end case;
+            if (pend and m_en) /= "000" then exp_irq := '1'; else exp_irq := '0'; end if;
             checks := checks + 2;
             if rd /= exp_rd then
                 fail("rd got=0x" & to_hstring(rd) & " expected=0x" & to_hstring(exp_rd));
             end if;
-            if irq /= m_flag then
-                fail("irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(m_flag));
+            if irq /= exp_irq then
+                fail("irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(exp_irq));
             end if;
         end procedure;
 
         procedure cyc(s, w : std_logic; rg : natural; d : std_logic_vector(31 downto 0);
-                      b : std_logic_vector(3 downto 0); bt : std_logic; rs : std_logic) is
-            variable wr, set_v, clr_v : boolean;
+                      b : std_logic_vector(3 downto 0); g, x, rs : std_logic) is
         begin
             wait until falling_edge(clk);
-            sel <= s;
-            we  <= w;
-            reg <= std_logic_vector(to_unsigned(rg, 6));
-            wd  <= d;
-            be  <= b;
-            btn <= bt;
-            rst <= rs;
+            sel      <= s;
+            we       <= w;
+            reg      <= std_logic_vector(to_unsigned(rg, 6));
+            wd       <= d;
+            be       <= b;
+            gpio_irq <= g;
+            rx_irq   <= x;
+            rst      <= rs;
             wait for 1 ns;
             check_out;
+            if exp_irq = '1' then n_irq := n_irq + 1; end if;
             wait until rising_edge(clk);
-            wr := s = '1' and w = '1' and rg = 0 and b(0) = '1';
-            set_v := (bt = '1' and m_prev = '0') or (wr and d(1) = '1');
-            clr_v := wr and d(0) = '1';
             if rs = '1' then
-                m_flag := '0';
-            elsif set_v then
-                m_flag := '1';
-                n_set := n_set + 1;
-                if bt = '1' and m_prev = '0' then n_btn := n_btn + 1; end if;
-                if clr_v then n_both := n_both + 1; end if;
-            elsif clr_v then
-                m_flag := '0';
-                n_clr := n_clr + 1;
+                m_en := (others => '0');
+                m_soft := '0';
+            elsif s = '1' and w = '1' and b(0) = '1' then
+                if rg = 1 then m_en := d(2 downto 0); n_wen := n_wen + 1; end if;
+                if rg = 2 then m_soft := d(0); n_wsoft := n_wsoft + 1; end if;
             end if;
-            m_prev := bt;
             wait for 1 ns;
             check_out;
         end procedure;
     begin
-        cyc('0', '0', 0, x"00000000", "0000", '0', '1');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '1');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '0');
+        cyc('0', '0', 0, x"00000000", "0000", '1', '1', '1');
+        cyc('0', '0', 0, x"00000000", "0000", '1', '1', '1');
+        cyc('0', '0', 0, x"00000000", "0000", '1', '1', '0');
+        cyc('0', '0', 0, x"00000000", "0000", '0', '0', '0');
 
-        cyc('1', '1', 0, x"00000002", "0001", '0', '0');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '0', '0');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '0');
-        cyc('1', '1', 0, x"00000003", "0001", '0', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '0', '0');
-
-        cyc('1', '1', 0, x"00000002", "1110", '0', '0');
-        cyc('0', '1', 0, x"00000002", "0001", '0', '0');
-        cyc('1', '0', 0, x"00000002", "0001", '0', '0');
-        for g in 1 to 63 loop
-            cyc('1', '1', g, x"00000002", "1111", '0', '0');
+        for g in 0 to 1 loop
+            for x in 0 to 1 loop
+                for e in 0 to 7 loop
+                    cyc('1', '1', 1, std_logic_vector(to_unsigned(e, 32)), "0001", '0', '0', '0');
+                    cyc('0', '0', 0, x"00000000", "0000", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('0', '0', 1, x"00000000", "0000", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('1', '1', 2, x"00000001", "0001", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('0', '0', 0, x"00000000", "0000", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('0', '0', 2, x"00000000", "0000", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('1', '1', 2, x"00000000", "0001", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                    cyc('0', '0', 0, x"00000000", "0000", std_logic'val(2 + g), std_logic'val(2 + x), '0');
+                end loop;
+            end loop;
         end loop;
 
-        cyc('0', '0', 0, x"00000000", "0000", '1', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '1', '0');
-        cyc('0', '0', 0, x"00000000", "0000", '1', '0');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '1', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '0', '0');
-
-        cyc('0', '0', 0, x"00000000", "0000", '1', '1');
-        cyc('0', '0', 0, x"00000000", "0000", '1', '0');
-        cyc('0', '0', 0, x"00000000", "0000", '0', '1');
-        cyc('0', '0', 0, x"00000000", "0000", '1', '0');
-        cyc('1', '1', 0, x"00000001", "0001", '1', '0');
+        cyc('1', '1', 1, x"00000007", "0001", '0', '0', '0');
+        cyc('1', '1', 1, x"00000000", "1110", '1', '1', '0');
+        cyc('1', '1', 2, x"00000001", "1110", '1', '1', '0');
+        cyc('0', '1', 1, x"00000000", "0001", '1', '1', '0');
+        cyc('1', '0', 1, x"00000000", "0001", '1', '1', '0');
+        cyc('1', '1', 0, x"00000000", "0001", '1', '1', '0');
+        cyc('1', '1', 3, x"00000000", "0001", '1', '1', '0');
+        cyc('1', '1', 2, x"FFFFFFFE", "0001", '0', '0', '0');
+        cyc('1', '1', 2, x"00000001", "0001", '0', '0', '0');
+        cyc('1', '1', 1, x"FFFFFFF8", "1111", '1', '1', '0');
+        cyc('1', '1', 1, x"00000004", "1111", '1', '1', '0');
+        cyc('0', '0', 0, x"00000000", "0000", '1', '1', '0');
+        for g in 3 to 63 loop
+            cyc('1', '1', g, x"FFFFFFFF", "1111", '1', '1', '0');
+            cyc('0', '0', g, x"00000000", "0000", '1', '1', '0');
+        end loop;
+        cyc('0', '0', 2, x"00000000", "0000", '0', '0', '1');
+        cyc('0', '0', 1, x"00000000", "0000", '1', '1', '0');
 
         for n in 1 to N_RANDOM loop
-            case rnd(4) is
-                when 0 | 1 | 3 => v_rg := 0;
-                when others    => v_rg := rnd(64);
+            case rnd(8) is
+                when 0 | 1  => v_rg := 0;
+                when 2 | 3  => v_rg := 1;
+                when 4 | 5  => v_rg := 2;
+                when others => v_rg := rnd(64);
             end case;
             if rnd(300) = 0 then v_rs := '1'; else v_rs := '0'; end if;
-            v_d := rnd_vec(32);
-            if rnd(3) = 0 then v_bt := not btn; else v_bt := btn; end if;
-            cyc(rnd_vec(1)(0), rnd_vec(1)(0), v_rg, v_d, rnd_vec(4), v_bt, v_rs);
+            cyc(rbit, rbit, v_rg, rnd_vec(32), rnd_vec(4), rbit, rbit, v_rs);
         end loop;
 
-        report "tb_irqc: " & integer'image(checks) & " checks, set " & integer'image(n_set) & " (button "
-            & integer'image(n_btn) & ", set+clear same cycle " & integer'image(n_both) & "), clear "
-            & integer'image(n_clr) & ", " & integer'image(errors) & " errors";
+        report "tb_irqc: " & integer'image(checks) & " checks, " & integer'image(n_wen) & " ENABLE writes, "
+            & integer'image(n_wsoft) & " SOFT writes, " & integer'image(n_irq) & " irq cycles, "
+            & integer'image(errors) & " errors";
         assert errors = 0 report "tb_irqc FAILED" severity failure;
         report "tb_irqc PASSED";
         done <= true;

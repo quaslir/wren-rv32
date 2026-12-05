@@ -16,7 +16,6 @@ entity mmio is
         wd    : in  std_logic_vector(31 downto 0);
         be    : in  std_logic_vector(3 downto 0);
         gpio_in : in  std_logic_vector(31 downto 0);
-        btn   : in  std_logic;
         uart_rx: in std_logic := '1'; 
         uart_tx: out std_logic;
         rd    : out std_logic_vector(31 downto 0);
@@ -39,6 +38,8 @@ architecture synth of mmio is
     signal gpio_rd   : std_logic_vector(31 downto 0) := (others => '0');
     signal timer_rd  : std_logic_vector(31 downto 0) := (others => '0');
     signal uart_rd: std_logic_vector(31 downto 0) := (others => '0');
+    signal uart_rx_irq: std_logic := '0';
+    signal gpio_irq: std_logic := '0';
 
 begin
     in_range <= '1' when unsigned(addr(30 downto 12)) = 0 else -- I/O window 0x80000000..0x8000000F
@@ -66,7 +67,8 @@ begin
                 gpio_in  => gpio_in,
                 rd       => gpio_rd,
                 gpio_out => gpio_out,
-                gpio_oe  => gpio_oe
+                gpio_oe  => gpio_oe,
+                irq => gpio_irq
             );
         
 
@@ -80,7 +82,8 @@ begin
             reg => addr(7 downto 2),
             wd  => wd,
             be  => be,
-            btn => btn,
+            gpio_irq => gpio_irq,
+            rx_irq => uart_rx_irq,
             rd  => irq_rd,
             irq => irq
         );
@@ -116,7 +119,7 @@ begin
                 rx     => uart_rx,
                 rd     => uart_rd,
                 tx     => uart_tx,
-                rx_irq => open
+                rx_irq => uart_rx_irq
             );
         
 

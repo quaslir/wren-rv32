@@ -6,21 +6,16 @@ entity cpu is
         MEM_DEPTH : positive                      := 8192;
         CLK_HZ    : positive                      := 40_000_000;
         BAUD      : positive                      := 115_200;
-        RESET_PC  : std_logic_vector(31 downto 0) := (others => '0');
-        BOOT_FILE: string := "sw/boot.hex";
-        ROM_DEPTH: positive := 256
-
+        RESET_PC  : std_logic_vector(31 downto 0) := (others => '0')
     );
     port(
-        clk     : in  std_logic;
-        rst     : in  std_logic;
-        btn     : in  std_logic;        -- push button (irq source)
-        gpio_in : in std_logic_vector(31 downto 0) := (others => '0');
+        clk      : in  std_logic;
+        rst      : in  std_logic;
+        gpio_in  : in  std_logic_vector(31 downto 0) := (others => '0');
         gpio_out : out std_logic_vector(31 downto 0);
-        gpio_oe: out std_logic_vector(31 downto 0);
-        uart_rx : in  std_logic                    := '1';
-        uart_tx : out std_logic
-
+        gpio_oe  : out std_logic_vector(31 downto 0);
+        uart_rx  : in  std_logic                     := '1';
+        uart_tx  : out std_logic
     );
 end entity cpu;
 
@@ -44,21 +39,21 @@ architecture synth of cpu is
     signal is_io_w    : std_logic                     := '0';
     signal io_re      : std_logic                     := '0';
     signal mem_read   : std_logic                     := '0';
-    signal rom_rd: std_logic_vector(31 downto 0) := (others => '0');
-    signal rom_instr: std_logic_vector(31 downto 0) := (others => '0');
-    signal ram_instr: std_logic_vector(31 downto 0) := (others => '0');
-    signal is_rom_f: std_logic := '0';
-    signal is_rom_w: std_logic := '0';
-    signal is_io: std_logic := '0';
-    signal is_rom: std_logic := '0';
-    signal is_ram: std_logic := '0';
+    signal rom_rd     : std_logic_vector(31 downto 0) := (others => '0');
+    signal rom_instr  : std_logic_vector(31 downto 0) := (others => '0');
+    signal ram_instr  : std_logic_vector(31 downto 0) := (others => '0');
+    signal is_rom_f   : std_logic                     := '0';
+    signal is_rom_w   : std_logic                     := '0';
+    signal is_io      : std_logic                     := '0';
+    signal is_rom     : std_logic                     := '0';
+    signal is_ram     : std_logic                     := '0';
 begin
 
     process(clk)
     begin
         if rising_edge(clk) then
-            io_rd_w <= io_rd;
-            is_io_w <= is_io;
+            io_rd_w  <= io_rd;
+            is_io_w  <= is_io;
             is_rom_f <= imem_addr(30);
             is_rom_w <= is_rom;
         end if;
@@ -84,7 +79,7 @@ begin
             be         => be,
             misaligned => open,
             mem_read   => mem_read,
-            ecall => open
+            ecall      => open
         );
 
     MEM : entity work.ram               -- shared instruction/data memory
@@ -103,26 +98,14 @@ begin
             rd_a   => ram_instr
         );
 
-
-        BOOT_ROM : entity work.ram
-            generic map(
-                DEPTH     => ROM_DEPTH,
-                INIT_FILE => BOOT_FILE
-            )
-            port map(
-                clk    => clk,
-                we     => '0',
-                addr   => "00" & alu_result(29 downto 0),
-                addr_a => "00" & imem_addr(29 downto 0),
-                wd     => (others => '0'),
-                be     => be,
-                rd     => rom_rd,
-                rd_a   => rom_instr
-            );
-        
-
-
-
+    BOOT_ROM : entity work.rom
+        port map(
+            clk    => clk,
+            addr   => "00" & alu_result(29 downto 0),
+            addr_a => "00" & imem_addr(29 downto 0),
+            rd     => rom_rd,
+            rd_a   => rom_instr
+        );
 
     mmio_inst : entity work.mmio
         generic map(
@@ -130,33 +113,32 @@ begin
             BAUD   => BAUD
         )
         port map(
-            clk     => clk,
-            rst     => rst,
-            we      => io_we,
-            re      => io_re,
-            addr    => alu_result,
-            wd      => write_data,
-            be      => be,
-            gpio_in   => gpio_in,
-            btn     => btn,
-            uart_rx => uart_rx,
-            uart_tx => uart_tx,
-            rd      => io_rd,
-            gpio_oe     => gpio_oe,
-            gpio_out     => gpio_out,
-            irq     => irq,
-            mtip    => mtip
+            clk      => clk,
+            rst      => rst,
+            we       => io_we,
+            re       => io_re,
+            addr     => alu_result,
+            wd       => write_data,
+            be       => be,
+            gpio_in  => gpio_in,
+            uart_rx  => uart_rx,
+            uart_tx  => uart_tx,
+            rd       => io_rd,
+            gpio_oe  => gpio_oe,
+            gpio_out => gpio_out,
+            irq      => irq,
+            mtip     => mtip
         );
 
-    is_io <= alu_result(31);
+    is_io  <= alu_result(31);
     is_rom <= '1' when alu_result(31) = '0' and alu_result(30) = '1' else '0';
     is_ram <= '1' when is_io = '0' and is_rom = '0' else '0';
-    
+
     ram_we    <= mem_write and is_ram;
     io_we     <= mem_write and is_io;
-    read_data <= io_rd_w when is_io_w = '1' else 
-        rom_rd when is_rom_w = '1' else
-        ram_rd; -- read from I/O or RAM
+    read_data <= io_rd_w when is_io_w = '1' else
+                 rom_rd when is_rom_w = '1' else
+                 ram_rd;                -- read from I/O or RAM
     io_re     <= mem_read and is_io;
-    instr <= rom_instr when is_rom_f = '1' else ram_instr;
+    instr     <= rom_instr when is_rom_f = '1' else ram_instr;
 end architecture synth;
