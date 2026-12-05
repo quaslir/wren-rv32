@@ -25,6 +25,7 @@ architecture sim of tb_gpio is
     signal rd       : std_logic_vector(31 downto 0);
     signal gpio_out : std_logic_vector(31 downto 0);
     signal gpio_oe  : std_logic_vector(31 downto 0);
+    signal irq      : std_logic;
     signal done     : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -41,12 +42,22 @@ begin
             gpio_in  => gpio_in,
             rd       => rd,
             gpio_out => gpio_out,
-            gpio_oe  => gpio_oe
+            gpio_oe  => gpio_oe,
+            irq      => irq
         );
 
     stim : process
         variable m_odr  : std_logic_vector(31 downto 0) := (others => '0');
         variable m_dir  : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_imr  : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_rtsr : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_ftsr : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_pr   : std_logic_vector(31 downto 0) := (others => '0');
+        variable m_prev : std_logic_vector(31 downto 0) := (others => '0');
+        variable ev     : std_logic_vector(31 downto 0);
+        variable exp_irq : std_logic;
+        variable events : natural := 0;
+        variable irqs   : natural := 0;
         variable errors : natural := 0;
         variable checks : natural := 0;
         variable writes : natural := 0;
@@ -89,9 +100,18 @@ begin
                 when 0      => exp_rd := gpio_in;
                 when 1      => exp_rd := m_odr;
                 when 2      => exp_rd := m_dir;
+                when 6      => exp_rd := m_imr;
+                when 7      => exp_rd := m_rtsr;
+                when 8      => exp_rd := m_ftsr;
+                when 9      => exp_rd := m_pr;
                 when others => exp_rd := (others => '0');
             end case;
-            checks := checks + 3;
+            if (m_pr and m_imr) /= x"00000000" then exp_irq := '1'; else exp_irq := '0'; end if;
+            checks := checks + 4;
+            if irq /= exp_irq then
+                fail("irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(exp_irq)
+                    & " pr=0x" & to_hstring(m_pr) & " imr=0x" & to_hstring(m_imr));
+            end if;
             if rd /= exp_rd then
                 fail("rd got=0x" & to_hstring(rd) & " expected=0x" & to_hstring(exp_rd));
             end if;
@@ -118,10 +138,18 @@ begin
             wait for 1 ns;
             check_out;
             wait until rising_edge(clk);
+            ev := (pin and not m_prev and m_rtsr) or (not pin and m_prev and m_ftsr);
+            m_prev := pin;
             if rs = '1' then
                 m_odr := (others => '0');
                 m_dir := (others => '0');
-            elsif s = '1' and w = '1' then
+                m_imr := (others => '0');
+                m_rtsr := (others => '0');
+                m_ftsr := (others => '0');
+                m_pr := (others => '0');
+            else
+                if ev /= x"00000000" then events := events + 1; end if;
+                if s = '1' and w = '1' then
                 writes := writes + 1;
                 for k in 0 to 3 loop
                     lo := 8 * k;
@@ -131,11 +159,18 @@ begin
                             when 2 => m_dir(lo + 7 downto lo) := d(lo + 7 downto lo);
                             when 4 => m_odr(lo + 7 downto lo) := m_odr(lo + 7 downto lo) or d(lo + 7 downto lo);
                             when 5 => m_odr(lo + 7 downto lo) := m_odr(lo + 7 downto lo) and not d(lo + 7 downto lo);
+                            when 6 => m_imr(lo + 7 downto lo) := d(lo + 7 downto lo);
+                            when 7 => m_rtsr(lo + 7 downto lo) := d(lo + 7 downto lo);
+                            when 8 => m_ftsr(lo + 7 downto lo) := d(lo + 7 downto lo);
+                            when 9 => m_pr(lo + 7 downto lo) := m_pr(lo + 7 downto lo) and not d(lo + 7 downto lo);
                             when others => null;
                         end case;
                     end if;
                 end loop;
+                end if;
+                m_pr := m_pr or ev;
             end if;
+            if (m_pr and m_imr) /= x"00000000" then irqs := irqs + 1; end if;
             wait for 1 ns;
             check_out;
         end procedure;
@@ -181,13 +216,57 @@ begin
         end loop;
         cyc('0', '0', 0, x"00000000", "0000", x"00000000", '1');
 
+        cyc('0', '0', 0, x"00000000", "0000", x"00100000", '0');
+        cyc('1', '1', 8, x"00100000", "1111", x"00100000", '0');
+        cyc('1', '1', 6, x"00100000", "1111", x"00100000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00100000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00100000", '0');
+        cyc('1', '1', 9, x"FFEFFFFF", "1111", x"00100000", '0');
+        cyc('1', '1', 9, x"00100000", "1011", x"00100000", '0');
+        cyc('1', '1', 9, x"00100000", "0100", x"00100000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00100000", '0');
+
+        cyc('1', '1', 7, x"0000000F", "1111", x"00000000", '0');
+        cyc('1', '1', 8, x"000000F0", "1111", x"00000000", '0');
+        cyc('1', '1', 6, x"00000005", "1111", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"000000FF", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000000", '0');
+        cyc('1', '1', 6, x"0000000F", "1111", x"00000000", '0');
+        cyc('1', '1', 6, x"000000FF", "1111", x"00000000", '0');
+        cyc('1', '1', 6, x"00000000", "1111", x"00000000", '0');
+        cyc('1', '1', 9, x"FFFFFFFF", "1111", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000001", '0');
+        cyc('1', '1', 9, x"00000001", "1111", x"00000000", '0');
+        cyc('1', '1', 9, x"00000001", "1111", x"00000001", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000001", '0');
+        cyc('1', '1', 7, x"00000000", "1111", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000001", '0');
+        cyc('1', '1', 7, x"00000001", "1111", x"00000000", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000001", '0');
+        cyc('1', '1', 6, x"00000001", "1111", x"00000001", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000001", '0');
+        cyc('0', '0', 0, x"00000000", "0000", x"00000000", '1');
+        cyc('0', '0', 9, x"00000000", "0000", x"FFFFFFFF", '0');
+        cyc('0', '0', 9, x"00000000", "0000", x"00000000", '0');
+        for g in 6 to 9 loop
+            cyc('1', '1', g, x"FFFFFFFF", "1111", x"00000000", '0');
+            cyc('0', '0', g, x"00000000", "0000", x"00000000", '0');
+        end loop;
+        cyc('0', '0', 0, x"00000000", "0000", x"00000000", '1');
+
         for n in 1 to N_RANDOM loop
-            case rnd(8) is
+            case rnd(12) is
                 when 0      => v_rg := 0;
-                when 1 | 2  => v_rg := 1;
-                when 3      => v_rg := 2;
-                when 4 | 5  => v_rg := 4;
-                when 6      => v_rg := 5;
+                when 1      => v_rg := 1;
+                when 2      => v_rg := 2;
+                when 3      => v_rg := 4;
+                when 4      => v_rg := 5;
+                when 5      => v_rg := 6;
+                when 6      => v_rg := 7;
+                when 7      => v_rg := 8;
+                when 8 | 9  => v_rg := 9;
                 when others => v_rg := rnd(64);
             end case;
             if rnd(200) = 0 then v_rs := '1'; else v_rs := '0'; end if;
@@ -195,6 +274,7 @@ begin
         end loop;
 
         report "tb_gpio: " & integer'image(checks) & " checks, " & integer'image(writes) & " writes, "
+            & integer'image(events) & " edge events, " & integer'image(irqs) & " irq cycles, "
             & integer'image(errors) & " errors";
         assert errors = 0 report "tb_gpio FAILED" severity failure;
         report "tb_gpio PASSED";

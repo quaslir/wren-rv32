@@ -3,11 +3,11 @@ use ieee.std_logic_1164.all;
 entity cpu is
     generic(
         INIT_FILE : string                        := "sw/main.hex";
-        MEM_DEPTH : positive                      := 6000;
+        MEM_DEPTH : positive                      := 8192;
         CLK_HZ    : positive                      := 40_000_000;
         BAUD      : positive                      := 115_200;
         RESET_PC  : std_logic_vector(31 downto 0) := (others => '0');
-        BOOT_FILE: string := "sw/main.hex";
+        BOOT_FILE: string := "sw/boot.hex";
         ROM_DEPTH: positive := 256
 
     );
@@ -15,12 +15,12 @@ entity cpu is
         clk     : in  std_logic;
         rst     : in  std_logic;
         btn     : in  std_logic;        -- push button (irq source)
-        result  : out std_logic_vector(31 downto 0); -- debug: ALU result
         gpio_in : in std_logic_vector(31 downto 0) := (others => '0');
-        gpio_out : out std_logic_vector(31 downto 0) := (others => '0');
+        gpio_out : out std_logic_vector(31 downto 0);
+        gpio_oe: out std_logic_vector(31 downto 0);
         uart_rx : in  std_logic                    := '1';
-        uart_tx : out std_logic;
-        gpio_oe: out std_logic_vector(31 downto 0)
+        uart_tx : out std_logic
+
     );
 end entity cpu;
 
@@ -33,7 +33,6 @@ architecture synth of cpu is
     signal write_data : std_logic_vector(31 downto 0) := (others => '0');
     signal ram_rd     : std_logic_vector(31 downto 0) := (others => '0');
     signal be         : std_logic_vector(3 downto 0)  := (others => '0');
-    signal out_open   : std_logic                     := '0'; -- misaligned flag (unused)
     signal mem_write  : std_logic                     := '0';
     signal read_data  : std_logic_vector(31 downto 0) := (others => '0');
     signal io_rd      : std_logic_vector(31 downto 0) := (others => '0');
@@ -50,16 +49,18 @@ architecture synth of cpu is
     signal ram_instr: std_logic_vector(31 downto 0) := (others => '0');
     signal is_rom_f: std_logic := '0';
     signal is_rom_w: std_logic := '0';
-    signal ecall: std_logic := '0';
+    signal is_io: std_logic := '0';
+    signal is_rom: std_logic := '0';
+    signal is_ram: std_logic := '0';
 begin
 
     process(clk)
     begin
         if rising_edge(clk) then
             io_rd_w <= io_rd;
-            is_io_w <= alu_result(31);
+            is_io_w <= is_io;
             is_rom_f <= imem_addr(30);
-            is_rom_w <= alu_result(30);
+            is_rom_w <= is_rom;
         end if;
     end process;
 
@@ -81,9 +82,9 @@ begin
             mem_write  => mem_write,
             write_data => write_data,
             be         => be,
-            misaligned => out_open,
+            misaligned => open,
             mem_read   => mem_read,
-            ecall => ecall
+            ecall => open
         );
 
     MEM : entity work.ram               -- shared instruction/data memory
@@ -147,12 +148,15 @@ begin
             mtip    => mtip
         );
 
-    ram_we    <= mem_write and not alu_result(31); -- addr bit 31 = 0 -> RAM
-    io_we     <= mem_write and alu_result(31); -- addr bit 31 = 1 -> I/O
+    is_io <= alu_result(31);
+    is_rom <= '1' when alu_result(31) = '0' and alu_result(30) = '1' else '0';
+    is_ram <= '1' when is_io = '0' and is_rom = '0' else '0';
+    
+    ram_we    <= mem_write and is_ram;
+    io_we     <= mem_write and is_io;
     read_data <= io_rd_w when is_io_w = '1' else 
         rom_rd when is_rom_w = '1' else
         ram_rd; -- read from I/O or RAM
-    result    <= alu_result;
-    io_re     <= mem_read and alu_result(31);
+    io_re     <= mem_read and is_io;
     instr <= rom_instr when is_rom_f = '1' else ram_instr;
 end architecture synth;

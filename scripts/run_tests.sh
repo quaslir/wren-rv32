@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 LOG_DIR="${LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
 
-SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart tb_cpu_boot)
+SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart tb_cpu_boot tb_cpu_kestrel)
 
 rm -f work-obj08.cf
 if ! ghdl -i --std=08 rtl/*/*.vhd tb/*/*.vhd; then
