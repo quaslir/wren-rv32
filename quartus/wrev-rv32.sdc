@@ -1,12 +1,5 @@
-# Timing constraints for wren-rv32 (DE10-Lite, MAX 10 10M50DAF484C7G)
-# Without this file Quartus assumes a 1 GHz clock and the fitter
-# burns time chasing an unreachable target.
-
-# 40 MHz board oscillator
-create_clock -name clk -period 25.000 [get_ports clk]
-
+create_clock -name MAX10_CLK1_50 -period 20.000 [get_ports {MAX10_CLK1_50}]
+derive_pll_clocks
 derive_clock_uncertainty
-
-# Asynchronous / human-speed I/O: do not time these paths
-set_false_path -from [get_ports {rst btn sw_in[*]}]
-set_false_path -to   [get_ports {led[*] hex[*] result[*]}]
+set_false_path -from [get_ports {KEY[*] SW[*] GPIO[*]}]
+set_false_path -to [get_ports {LEDR[*] HEX0[*] HEX1[*] HEX2[*] HEX3[*] HEX4[*] HEX5[*] GPIO[*]}]
