@@ -37,7 +37,6 @@ architecture sim of tb_cpu_uart is
 
     signal clk     : std_logic := '0';
     signal rst     : std_logic := '1';
-    signal result  : std_logic_vector(31 downto 0);
     signal uart_tx : std_logic;
     signal done    : boolean := false;
     signal uart_rx : std_logic := '1';
@@ -68,8 +67,6 @@ begin
         port map(
             clk     => clk,
             rst     => rst,
-            btn     => '0',
-            result  => result,
             gpio_out => open,
             gpio_oe  => open,
             uart_rx => uart_rx,

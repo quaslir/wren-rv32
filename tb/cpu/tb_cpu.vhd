@@ -18,7 +18,6 @@ architecture sim of tb_cpu_prog is
     constant HALT_JAL : std_logic_vector(31 downto 0) := x"0000006F";
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
-    signal result : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -29,9 +28,7 @@ begin
         )
         port map(
             clk    => clk,
-            rst    => rst,
-            btn    => '0',
-            result => result
+            rst    => rst
         );
     stim : process
         alias pc        is <<signal dut.pc      : std_logic_vector(31 downto 0)>>;

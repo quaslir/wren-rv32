@@ -10,12 +10,13 @@ CFLAGS="-DUART_SET_DIV=$DIV" NO_SIM=1 EXPECTED=0 MEM_WORDS="$MEM_WORDS" OUT=buil
     || { cat build/boot_sim/img.log; exit 1; }
 W=build/boot_sim/ghdl
 rm -rf "$W" && mkdir -p "$W"
-ghdl -i --std=08 --workdir="$W" rtl/*/*.vhd tb/cpu/tb_cpu_boot.vhd
+python3 tools/rom_pkg.py build/boot_sim/boot.hex "$W/boot_rom_pkg.vhd" 256 > /dev/null
+ghdl -i --std=08 --workdir="$W" $(ls rtl/*/*.vhd | grep -v '/boot_rom_pkg\.vhd$') "$W/boot_rom_pkg.vhd" tb/cpu/tb_cpu_boot.vhd
 ghdl -m --std=08 --workdir="$W" tb_cpu_boot > "$W/make.log" 2>&1 || { cat "$W/make.log"; exit 1; }
 rc=0
 for m in $MODES; do
-    if ghdl -r --std=08 --workdir="$W" tb_cpu_boot -gBOOT=build/boot_sim/boot.hex -gMODE="$m" -gDIV="$DIV" -gMEM_DEPTH="$MEM_WORDS" \
-        -gROM_DEPTH="$ROM_WORDS" --assert-level=error --ieee-asserts=disable-at-0 > "$W/mode$m.log" 2>&1; then
+    if nice -n 19 ghdl -r --std=08 --workdir="$W" tb_cpu_boot -gMODE="$m" -gDIV="$DIV" -gMEM_DEPTH="$MEM_WORDS" \
+        --assert-level=error --ieee-asserts=disable-at-0 > "$W/mode$m.log" 2>&1; then
         grep "errors: none" "$W/mode$m.log"
     else
         echo "FAIL MODE=$m (log: $W/mode$m.log)"; grep -m3 -E "error|received" "$W/mode$m.log" || true

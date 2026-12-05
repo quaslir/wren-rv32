@@ -5,7 +5,6 @@ use ieee.numeric_std.all;
 entity tb_cpu_rom is
     generic(
         PROG       : string   := "sw/main.hex";
-        BOOT       : string   := "sw/rom_test.hex";
         EXPECTED   : integer  := -1717986780;
         MAX_CYCLES : positive := 2000
     );
@@ -17,7 +16,6 @@ architecture sim of tb_cpu_rom is
 
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
-    signal result : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -26,15 +24,11 @@ begin
         generic map(
             INIT_FILE => PROG,
             MEM_DEPTH => 256,
-            RESET_PC  => RESET_PC,
-            BOOT_FILE => BOOT,
-            ROM_DEPTH => 64
+            RESET_PC  => RESET_PC
         )
         port map(
             clk    => clk,
             rst    => rst,
-            btn    => '0',
-            result => result,
             gpio_out   => open,
             gpio_oe    => open
         );

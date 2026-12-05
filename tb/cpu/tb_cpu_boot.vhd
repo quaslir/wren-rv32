@@ -6,13 +6,11 @@ use ieee.std_logic_textio.all;
 
 entity tb_cpu_boot is
     generic(
-        BOOT       : string   := "build/boot_sim/boot.hex";
         IMAGE      : string   := "build/boot_img/uart.hex";
         RAM_INIT   : string   := "sw/main.hex";
         MODE       : natural  := 0;
         DIV        : positive := 32;
         MEM_DEPTH  : positive := 1024;
-        ROM_DEPTH  : positive := 256;
         MAX_CYCLES : positive := 2000000
     );
 end entity tb_cpu_boot;
@@ -58,7 +56,6 @@ architecture sim of tb_cpu_boot is
 
     signal clk     : std_logic := '0';
     signal rst     : std_logic := '1';
-    signal result  : std_logic_vector(31 downto 0);
     signal uart_tx : std_logic;
     signal uart_rx : std_logic := '1';
     signal done    : boolean := false;
@@ -97,15 +94,11 @@ begin
         generic map(
             INIT_FILE => ram_file,
             MEM_DEPTH => MEM_DEPTH,
-            RESET_PC  => RESET_PC,
-            BOOT_FILE => BOOT,
-            ROM_DEPTH => ROM_DEPTH
+            RESET_PC  => RESET_PC
         )
         port map(
             clk     => clk,
             rst     => rst,
-            btn     => '0',
-            result  => result,
             gpio_out    => open,
             gpio_oe     => open,
             uart_rx => uart_rx,

@@ -26,7 +26,6 @@ architecture sim of tb_cpu_timer is
 
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
-    signal result : std_logic_vector(31 downto 0);
     signal gpio_out : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 
@@ -78,8 +77,6 @@ begin
         port map(
             clk    => clk,
             rst    => rst,
-            btn    => '0',
-            result => result,
             gpio_out => gpio_out,
             gpio_oe  => open
         );

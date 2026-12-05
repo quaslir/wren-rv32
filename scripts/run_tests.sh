@@ -11,7 +11,9 @@ cd "$(dirname "$0")/.."
 LOG_DIR="${LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
 
-SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart tb_cpu_boot tb_cpu_kestrel)
+SKIP=(tb_cpu_prog tb_cpu_io tb_cpu_irq tb_cpu_timer tb_cpu_uart tb_cpu_boot tb_cpu_kestrel tb_cpu_sys tb_cpu_rom)
+declare -A STOP=([tb_mmio]=400ms [tb_gpio]=100ms [tb_irqc]=100ms [tb_core]=100ms [tb_controller]=100ms [tb_csr]=100ms [tb_hazard_unit]=100ms)
+declare -A TMO=([tb_mmio]=300 [tb_gpio]=120 [tb_irqc]=120 [tb_controller]=120 [tb_hazard_unit]=120)
 
 rm -f work-obj08.cf
 if ! ghdl -i --std=08 rtl/*/*.vhd tb/*/*.vhd; then
@@ -28,7 +30,8 @@ run() {
     if ! ghdl -m --std=08 "$name" > "$log" 2>&1; then
         reason="elaboration"
     else
-        timeout 60 ghdl -r --std=08 "$name" --ieee-asserts=disable-at-0 --assert-level=error --stop-time=10ms "$@" >> "$log" 2>&1
+        timeout "${TMO[$name]:-60}" nice -n 19 ghdl -r --std=08 "$name" --ieee-asserts=disable-at-0 --assert-level=error \
+            --stop-time="${STOP[$name]:-10ms}" "$@" >> "$log" 2>&1
         rc=$?
         if [ "$rc" -eq 124 ]; then
             reason="timeout"
@@ -74,6 +77,11 @@ if grep -qP '^entity\s+tb_cpu_prog\b' tb/*/*.vhd; then
     run tb_cpu_prog tb_cpu_prog_main -gPROG=sw/main.hex -gEXPECTED=6765
 fi
 
+run tb_gpio tb_gpio_s2 -gSEED1=101 -gSEED2=7
+run tb_irqc tb_irqc_s2 -gSEED1=5 -gSEED2=1234
+run tb_mmio tb_mmio_s2 -gSEED1=7 -gSEED2=9
+run tb_core tb_core_s2 -gSEED1=99 -gSEED2=1234
+
 if [ "${NO_PROGRAMS:-0}" = "1" ]; then
     echo "SKIP  C programs (NO_PROGRAMS=1)"
 elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gcc > /dev/null; then
@@ -84,6 +92,10 @@ elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gc
     [ -x scripts/uart.sh ]  && program uart  scripts/uart.sh
     [ -x scripts/uart_echo.sh ] && program uart_echo scripts/uart_echo.sh
     [ -x scripts/boot_test.sh ] && program boot scripts/boot_test.sh
+    [ -x scripts/rom_test.sh ] && program rom scripts/rom_test.sh
+    [ -x scripts/boot_rom.sh ] && program boot_rom_pkg scripts/boot_rom.sh --check
+    [ -x scripts/sys.sh ]   && program sys   scripts/sys.sh
+    [ -x scripts/riscv_tests.sh ] && [ "${NO_RISCV_TESTS:-0}" != "1" ] && program rv32ui scripts/riscv_tests.sh
 else
     echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"
 fi

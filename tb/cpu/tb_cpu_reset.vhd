@@ -16,7 +16,6 @@ architecture sim of tb_cpu_reset_pc is
 
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
-    signal result : std_logic_vector(31 downto 0);
     signal done   : boolean := false;
 begin
     clk <= not clk after T / 2 when not done else '0';
@@ -30,8 +29,6 @@ begin
         port map(
             clk    => clk,
             rst    => rst,
-            btn    => '0',
-            result => result,
             gpio_out   => open,
             gpio_oe    => open
         );

@@ -14,7 +14,8 @@ entity tb_core is
         CSR           : boolean  := true;
         INTERRUPTS    : boolean  := true;
         IRQ_GAP_MIN   : positive := 20;
-        IRQ_GAP_MAX   : positive := 100
+        IRQ_GAP_MAX   : positive := 100;
+        MIN_COV       : natural  := 5
     );
 end entity tb_core;
 
@@ -243,6 +244,10 @@ begin
     stim : process
         alias take_irq is <<signal dut.take_irq : std_logic>>;
         alias pc_e     is <<signal dut.datapath_inst.pc_e : std_logic_vector(31 downto 0)>>;
+        alias fwd_a    is <<signal dut.forward_a_e : std_logic_vector(1 downto 0)>>;
+        alias fwd_b    is <<signal dut.forward_b_e : std_logic_vector(1 downto 0)>>;
+        alias stall_fs is <<signal dut.stall_f : std_logic>>;
+        alias flush_es is <<signal dut.flush_e : std_logic>>;
         alias reg_write_w is <<signal dut.datapath_inst.reg_write : std_logic>>;
         alias rd_w        is <<signal dut.datapath_inst.rd_w : std_logic_vector(4 downto 0)>>;
         alias result_w    is <<signal dut.datapath_inst.result_w : std_logic_vector(31 downto 0)>>;
@@ -281,6 +286,7 @@ begin
         variable i_pc    : unsigned(31 downto 0);
         variable err, cyc, end_cyc, drain, n_dut_mis, n_dut_ill, exp_cyc, limit : natural := 0;
         variable reached : boolean := false;
+        variable n_fa_m, n_fa_w, n_fb_m, n_fb_w, n_stall, n_flush, n_mret : natural := 0;
         variable k, p, t, odd : natural;
         variable w       : std_logic_vector(31 downto 0);
         variable a, b    : natural;
@@ -312,7 +318,7 @@ begin
         procedure fail(msg : string) is
         begin
             if err < 20 then
-                report "FAIL cycle " & integer'image(cyc) & ": " & msg severity error;
+                report "ERROR cycle " & integer'image(cyc) & ": " & msg severity warning;
             end if;
             err := err + 1;
         end procedure;
@@ -621,6 +627,7 @@ begin
             elsif v = WFI then
                 n_wfi := n_wfi + 1;
             elsif v = MRET then
+                n_mret := n_mret + 1;
                 c_mie  := c_mpie;
                 c_mpie := '1';
                 nx := unsigned(c_mepc);
@@ -910,6 +917,10 @@ begin
             if misaligned = '1' then
                 n_dut_mis := n_dut_mis + 1;
             end if;
+            if fwd_a = "10" then n_fa_m := n_fa_m + 1; elsif fwd_a = "01" then n_fa_w := n_fa_w + 1; end if;
+            if fwd_b = "10" then n_fb_m := n_fb_m + 1; elsif fwd_b = "01" then n_fb_w := n_fb_w + 1; end if;
+            if stall_fs = '1' then n_stall := n_stall + 1; end if;
+            if flush_es = '1' then n_flush := n_flush + 1; end if;
             if illegal = '1' then
                 n_dut_ill := n_dut_ill + 1;
                 if CHECK_ILLEGAL and n_dut_ill <= 3 then
@@ -962,6 +973,28 @@ begin
             fail("illegal=1 in " & integer'image(n_dut_ill) & " cycles");
         end if;
 
+        if STAGE >= 4 then
+            if n_fa_m < MIN_COV then fail("coverage: forward A from MEM " & integer'image(n_fa_m)); end if;
+            if n_fa_w < MIN_COV then fail("coverage: forward A from WB " & integer'image(n_fa_w)); end if;
+            if n_fb_m < MIN_COV then fail("coverage: forward B from MEM " & integer'image(n_fb_m)); end if;
+            if n_fb_w < MIN_COV then fail("coverage: forward B from WB " & integer'image(n_fb_w)); end if;
+            if n_lu < MIN_COV then fail("coverage: load-use stalls " & integer'image(n_lu)); end if;
+            if n_stall < MIN_COV then fail("coverage: stall cycles " & integer'image(n_stall)); end if;
+            if n_flush < MIN_COV then fail("coverage: flush cycles " & integer'image(n_flush)); end if;
+            if n_taken < MIN_COV then fail("coverage: taken branches/jumps " & integer'image(n_taken)); end if;
+            if n_ld < MIN_COV then fail("coverage: loads " & integer'image(n_ld)); end if;
+            if n_st < MIN_COV then fail("coverage: stores " & integer'image(n_st)); end if;
+            if n_br < MIN_COV then fail("coverage: branches " & integer'image(n_br)); end if;
+            if n_jmp < MIN_COV then fail("coverage: jal/jalr " & integer'image(n_jmp)); end if;
+            if CSR and n_csr < MIN_COV then fail("coverage: csr ops " & integer'image(n_csr)); end if;
+            if CSR and n_mis < MIN_COV then fail("coverage: misaligned accesses " & integer'image(n_mis)); end if;
+            if USE_IRQ and n_ecall < MIN_COV then fail("coverage: ecall " & integer'image(n_ecall)); end if;
+            if USE_IRQ and n_mret < MIN_COV then fail("coverage: mret " & integer'image(n_mret)); end if;
+            if USE_IRQ and n_trap_both < 1 then fail("coverage: interrupts with both sources pending " & integer'image(n_trap_both)); end if;
+        end if;
+        report "forwarding A mem/wb " & integer'image(n_fa_m) & "/" & integer'image(n_fa_w) & ", B mem/wb " & integer'image(n_fb_m)
+            & "/" & integer'image(n_fb_w) & ", stall cycles " & integer'image(n_stall) & ", flush cycles " & integer'image(n_flush)
+            & ", mret " & integer'image(n_mret) severity note;
         report "STAGE " & integer'image(STAGE) & ", IRQ " & boolean'image(USE_IRQ) & ": program " & integer'image(prog_len)
             & " words, executed " & integer'image(n_exec) & ": load " & integer'image(n_ld) & ", store " & integer'image(n_st)
             & ", misaligned " & integer'image(n_mis) & ", branch " & integer'image(n_br) & ", jal/jalr " & integer'image(n_jmp)

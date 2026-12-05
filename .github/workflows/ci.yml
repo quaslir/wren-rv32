@@ -4,6 +4,7 @@ on:
   push:
     branches: ['**']
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -26,9 +27,9 @@ jobs:
           echo "apt GHDL major version: ${major:-none}"
           if [ -z "$major" ] || [ "$major" -lt 4 ]; then
             sudo apt-get remove -y 'ghdl*' || true
-            url="https://github.com/ghdl/ghdl/releases/download/${GHDL_VERSION}/ghdl-mcode-${GHDL_VERSION#v}-ubuntu22.04-x86_64.tgz"
+            url="https://github.com/ghdl/ghdl/releases/download/${GHDL_VERSION}/ghdl-gha-ubuntu-22.04-mcode.tgz"
             mkdir -p "$HOME/ghdl"
-            curl -fsSL "$url" | tar -xz -C "$HOME/ghdl" --strip-components=1
+            curl -fsSL "$url" | tar -xz -C "$HOME/ghdl"
             echo "$HOME/ghdl/bin" >> "$GITHUB_PATH"
           fi
       - name: Tool versions
@@ -62,6 +63,18 @@ jobs:
       - name: Boot ROM loads a program over UART (boot)
         if: ${{ !cancelled() }}
         run: scripts/boot_test.sh
+      - name: ROM data and fetch paths (rom_test)
+        if: ${{ !cancelled() }}
+        run: scripts/rom_test.sh
+      - name: Committed boot_rom_pkg.vhd matches sw/boot
+        if: ${{ !cancelled() }}
+        run: scripts/boot_rom.sh --check
+      - name: System tests (memory map, MEI+MTI priority, RX echo, lw RXDATA victim)
+        if: ${{ !cancelled() }}
+        run: N_RUNS=2 scripts/sys.sh
+      - name: riscv-tests rv32ui
+        if: ${{ !cancelled() }}
+        run: scripts/riscv_tests.sh
       - name: Upload testbench logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -82,3 +95,21 @@ jobs:
             build/*/link.ld
             build/*/*.elf
           if-no-files-found: warn
+
+  mutation:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GHDL and RISC-V toolchain
+        run: |
+          mkdir -p "$HOME/ghdl"
+          curl -fsSL https://github.com/ghdl/ghdl/releases/download/v4.1.0/ghdl-gha-ubuntu-22.04-mcode.tgz | tar -xz -C "$HOME/ghdl"
+          echo "$HOME/ghdl/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+      - name: Build system test programs
+        run: N_RUNS=0 bash scripts/sys.sh
+      - name: Mutation testing
+        run: python3 scripts/mutate.py -j 4 gpio irqc mmio cpu hazard controller csr

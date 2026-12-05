@@ -27,6 +27,9 @@ architecture synth of ram is
     type lane_t is array (0 to DEPTH - 1) of std_logic_vector(7 downto 0);
     constant ADDR_BITS: natural:= natural(ceil(log2(real(DEPTH))));
 
+    
+
+
     impure function readfile(filename : string) -- load initial memory from hex file
     return ram_t is
         file     instr_file   : text open read_mode is filename;
@@ -55,6 +58,19 @@ architecture synth of ram is
         return instructions;
     end function readfile;
 
+        impure function load_init(filename: string)
+        return ram_t is
+            
+    begin
+        if filename = "" then
+            return (others => (others => '0'));
+        end if;
+
+        return readfile(filename);
+
+    end function load_init;
+
+
     function lane_init(words: ram_t; k : natural)
         return lane_t is
             variable result : lane_t := (others => (others => '0'));
@@ -68,7 +84,7 @@ architecture synth of ram is
     end function lane_init;
     
 
-    constant INIT_WORDS : ram_t := readfile(INIT_FILE);
+    constant INIT_WORDS : ram_t := load_init(INIT_FILE);
 
     signal lane0: lane_t := lane_init(INIT_WORDS, 0);
     signal lane1: lane_t := lane_init(INIT_WORDS, 1);

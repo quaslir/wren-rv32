@@ -18,7 +18,6 @@ architecture sim of tb_cpu_io is
     signal clk    : std_logic := '0';
     signal rst    : std_logic := '1';
     signal gpio_in  : std_logic_vector(31 downto 0) := (others => '0');
-    signal result : std_logic_vector(31 downto 0);
     signal gpio_out : std_logic_vector(31 downto 0);
     signal gpio_oe  : std_logic_vector(31 downto 0);
 
@@ -55,9 +54,7 @@ begin
         port map(
             clk    => clk,
             rst    => rst,
-            btn    => '0',
             gpio_in  => gpio_in,
-            result   => result,
             gpio_out => gpio_out,
             gpio_oe  => gpio_oe
         );

@@ -7,12 +7,9 @@ static uint32_t fake_led, fake_sw;
 #define LED fake_led
 #define SW fake_sw
 #else
-#define WREN_REG32(a) (*(volatile uint32_t *)(a))
-#define LED WREN_REG32(0x80000004u)
-#define SW  ((WREN_REG32(0x80000000u) >> 10) & 0x3FFu)
-#define IRQ WREN_REG32(0x80000400u)
-#define IRQ_CLEAR 1u
-#define IRQ_SET   2u
+#include "wren.h"
+#define LED GPIO_ODR
+#define SW  SW_READ()
 #endif
 
 static volatile uint32_t sw_count;
@@ -39,18 +36,33 @@ __attribute__((interrupt("machine"))) void irq_handler(void)
     __asm__ volatile("csrr %0, mcause" : "=r"(cause));
     if (cause != 0x8000000Bu)
         bad++;
-    if (expect_sw) {
+    uint32_t p = IRQC_PENDING;
+    if (p == 0u || (p & ~(IRQ_SRC_GPIO | IRQ_SRC_SOFT)) != 0u)
+        bad++;
+    if (p & IRQ_SRC_SOFT) {
+        IRQC_SOFT = 0u;
+        if (!expect_sw)
+            bad++;
         sw_count++;
         expect_sw = 0;
-    } else {
+    }
+    if (p & IRQ_SRC_GPIO) {
+        if ((GPIO_PR & KEY1_BIT) == 0u)
+            bad++;
+        GPIO_PR = KEY1_BIT;
         ext_count++;
     }
-    noise = mix(noise + cause);
-    IRQ = IRQ_CLEAR;
+    noise = mix(noise + cause + p);
 }
 
 static void irq_init(void)
 {
+    GPIO_PR = 0xFFFFFFFFu;
+    GPIO_RTSR = 0u;
+    GPIO_FTSR = KEY1_BIT;
+    GPIO_IMR = KEY1_BIT;
+    IRQC_SOFT = 0u;
+    IRQC_ENABLE = IRQ_SRC_GPIO | IRQ_SRC_SOFT;
     __asm__ volatile("csrw mtvec, %0" : : "r"(irq_handler));
     __asm__ volatile("csrs mie, %0" : : "r"(0x800u));
     __asm__ volatile("csrsi mstatus, 8");
@@ -61,12 +73,14 @@ static uint32_t sw_phase(void)
     uint32_t ok = 1;
     for (uint32_t i = 0; i < N_SW; i++) {
         expect_sw = 1;
-        IRQ = IRQ_SET;
+        IRQC_SOFT = 1u;
         for (uint32_t t = 0; t < 1000u && expect_sw != 0; t++)
             ;
-        if (expect_sw != 0 || sw_count != i + 1)
+        if (expect_sw != 0 || sw_count != i + 1 || IRQC_SOFT != 0u)
             ok = 0;
     }
+    if (IRQC_PENDING != 0u || GPIO_PR != 0u || ext_count != 0u)
+        ok = 0;
     return ok;
 }
 #endif
@@ -123,7 +137,7 @@ int main(void)
 #ifndef HOST
     for (volatile uint32_t i = 0; i < 400u; i++)
         ;
-    if (ext_count != SW || bad != 0 || sw_count != N_SW)
+    if (ext_count != SW || bad != 0 || sw_count != N_SW || (GPIO_PR & KEY1_BIT) != 0u)
         ok = 0;
 #endif
     return (int)(result + (ok ? 0u : 0xBAD00000u));
