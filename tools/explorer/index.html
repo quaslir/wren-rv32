@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>wren-rv32 Signal Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>wren-rv32 Signal Explorer</h1>
+    <p class="sub">Five-stage RV32I + Zicsr pipeline from <code>rtl/</code>, from the board pins of <code>fpga_top</code> down to the hazard unit: synchronous block RAM, a boot ROM at <code>0x4000_0000</code>, <code>ecall</code> and interrupt traps, and an MMIO bus with GPIO, HEX, UART, timer and interrupt controller. Hover a wire to light up the whole net; click a block or wire to pin it. The side panel also shows the VHDL source, the instance hierarchy and which blocks are done. Write a program below and step through it cycle by cycle.</p>
+    <p class="sub" id="srcnote"></p>
+  </header>
+
+  <section class="console">
+    <div class="panel">
+      <h2>Program</h2>
+      <div class="opts">
+        <div class="row">
+          <label for="sample">Example</label>
+          <select id="sample"></select>
+        </div>
+        <div class="row">
+          <label for="org">Load at</label>
+          <select id="org">
+            <option value="0">RAM 0x0000_0000</option>
+            <option value="1073741824">boot ROM 0x4000_0000</option>
+          </select>
+          <label for="irqat">KEY1 press at cycle</label>
+          <input id="irqat" type="number" min="0" max="999" placeholder="none" style="width:70px">
+          <label for="swin">SW</label>
+          <input id="swin" type="text" value="0x000" style="width:64px" spellcheck="false" title="Switch value SW[9:0], read at gpio_in[19:10]">
+        </div>
+        <div class="row">
+          <label for="div">UART divisor</label>
+          <input id="div" type="number" min="2" max="65535" value="4" style="width:64px">
+          <label for="rxtext">host sends</label>
+          <input id="rxtext" type="text" placeholder="nothing" style="width:80px" spellcheck="false">
+          <label for="rxat">at</label>
+          <input id="rxat" type="number" min="0" max="999" value="10" style="width:60px">
+        </div>
+      </div>
+      <textarea id="prog" spellcheck="false" aria-label="RISC-V assembly program"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="run" class="primary">Assemble and run</button>
+        <button id="clear">Explore without program</button>
+      </div>
+      <div id="err" role="alert"></div>
+      <p class="help">RV32I, <code>csrrw/s/c[i]</code>, <code>mret</code>, <code>ecall</code>, <code>wfi</code>, labels, <code>#</code> comments and the pseudo-ops <code>nop li la mv not neg j jr ret beqz bnez csrr csrw csrs csrc csrwi csrsi csrci .word</code>. CSR names: <code>mstatus mie mtvec mepc mcause mip</code>. The program goes into the 8192-word RAM at 0, or into the 256-word boot ROM, and the PC resets to that address. <code>j .</code> (jump to self) ends the run, as the testbench halt does.</p>
+      <p class="help">KEY1 is active low on <code>gpio_in[20]</code>: a press is a falling edge, held for 20 cycles. The UART divisor stands in for <code>CLK_HZ / BAUD</code> (347 on the board); the host sends 8N1 at the same divisor.</p>
+    </div>
+    <div class="panel" style="display:flex;flex-direction:column;min-width:0">
+      <h2>Pipeline by cycle</h2>
+      <div class="chart" id="chart"><p class="help" style="padding:10px">Run a program to fill this chart.</p></div>
+      <p class="help">Rows are instructions in fetch order, columns are clock cycles. Letters show the stage the instruction occupies; a faded letter is a stall, <b style="color:var(--haz)">×</b> marks an instruction flushed or cancelled. Click a cell to jump to that cycle.</p>
+    </div>
+  </section>
+
+  <div class="cyclebar" id="cyclebar">
+    <div class="row">
+      <button id="first" aria-label="First cycle">⏮</button>
+      <button id="prev" aria-label="Previous cycle">◀</button>
+      <button id="play" aria-label="Play">▶ Play</button>
+      <button id="next" aria-label="Next cycle">▶</button>
+      <button id="last" aria-label="Last cycle">⏭</button>
+    </div>
+    <input id="cyc" type="range" min="0" max="0" value="0" aria-label="Cycle">
+    <span id="cyclabel">no program</span>
+    <div class="events" id="events"></div>
+    <span class="fullonly row" style="gap:6px"><button id="fullrun" title="Back to the program editor">✎ Program</button></span>
+  </div>
+
+  <section class="schem">
+    <figure class="sheet" style="margin:0">
+      <div class="toolbar">
+        <input id="find" type="text" list="netlist" placeholder="Find a signal, block or entity  ( / )" aria-label="Find a signal" style="width:270px">
+        <datalist id="netlist"></datalist>
+        <label class="row" style="gap:6px;font-size:13px;color:var(--muted)"><input type="checkbox" id="showvals"> values on wires</label>
+        <label class="row" style="gap:6px;font-size:13px;color:var(--muted)" id="statuswrap"><input type="checkbox" id="showstatus" checked> block status</label>
+        <span class="sp"></span>
+        <button id="zin" aria-label="Zoom in">+</button>
+        <button id="zout" aria-label="Zoom out">−</button>
+        <button id="zfit">Fit</button>
+        <button id="full" title="Full page (F)">⛶ Full page</button>
+      </div>
+      <svg id="svg" viewBox="0 0 1900 1040" role="img" aria-label="Interactive schematic of the wren-rv32 five-stage pipeline"></svg>
+      <div id="tip" hidden></div>
+      <div class="legend">
+        <span><i class="lsw" style="border-color:var(--dp)"></i>datapath</span>
+        <span><i class="lsw" style="border-color:var(--core)"></i>controller / core</span>
+        <span><i class="lsw" style="border-color:var(--top)"></i>cpu, mmio, fpga_top</span>
+        <span><i class="lsw" style="border-color:var(--haz)"></i>hazard unit, forwarding</span>
+        <span><i class="lsw" style="border-color:var(--muted);background:var(--pipe)"></i>pipeline register</span>
+        <span><i class="lln" style="border-color:var(--wire)"></i>data</span>
+        <span><i class="lln" style="border-color:var(--ctl)"></i>control</span>
+        <span><i class="sdot" style="background:var(--top)"></i>done <i class="sdot" style="background:var(--ctl)"></i>covered <i class="sdot" style="background:var(--warn)"></i>untested / not run <i class="sdot" style="background:var(--haz)"></i>failing</span>
+        <span>Scroll to zoom, drag to pan. Short stubs with a name connect to the wire of that name. Keys: <kbd>F</kbd> full page, <kbd>/</kbd> find, <kbd>←</kbd><kbd>→</kbd> cycle, <kbd>Space</kbd> play, <kbd>1</kbd>–<kbd>5</kbd> panel tabs.</span>
+      </div>
+    </figure>
+    <aside class="panel insp" id="side">
+      <nav class="tabs" role="tablist">
+        <button data-tab="insp" class="on">Inspect</button>
+        <button data-tab="src">Source</button>
+        <button data-tab="tree">Hierarchy</button>
+        <button data-tab="stat">Status</button>
+        <button data-tab="stg">Stages</button>
+      </nav>
+      <div id="insp" class="tab" data-tab="insp" aria-live="polite"></div>
+      <div id="srcv" class="tab" data-tab="src" hidden></div>
+      <div id="treev" class="tab" data-tab="tree" hidden></div>
+      <div id="statv" class="tab" data-tab="stat" hidden></div>
+      <div id="stgv" class="tab" data-tab="stg" hidden></div>
+    </aside>
+  </section>
+
+  <section class="stages" id="stages"></section>
+
+  <section class="state">
+    <div class="panel"><h2>Register file <span class="help" id="rfnote"></span></h2><div class="regs" id="regs"></div></div>
+    <div class="panel"><h2>CSRs</h2><div class="kv" id="csrs"></div></div>
+    <div class="panel"><h2>MMIO and board</h2><div id="board"></div><div class="kv" id="mmio"></div></div>
+  </section>
+
+  <section class="panel notes">
+    <h2>Things the RTL does that are easy to miss</h2>
+    <ul>
+      <li>Both RAM ports and the ROM read synchronously. To keep fetch at one instruction per cycle, the instruction port is addressed with <code>imem_addr</code> = <code>pc_next</code> (or <code>pc</code> during <code>stall_f</code>, <code>RESET_PC</code> during reset), one edge ahead of <code>pc</code>. Data reads finish one edge after MEM, so <code>load_ext</code> and the read-data mux sit in WB.</li>
+      <li><code>uart.rx_irq</code> is <code>rx_valid</code> itself and drives irqc pending bit 1. It is a level: the handler must read <code>RXDATA</code> (which clears <code>rx_valid</code>) or it is taken again right after <code>mret</code>.</li>
+      <li>The irqc sources are levels too. A GPIO interrupt stays pending until software writes 1 to its bit in <code>PR</code> (<code>0x8000_0024</code>); writing irqc <code>PENDING</code> does nothing.</li>
+      <li><code>ecall</code> traps through <code>pc_src = 10</code> like an interrupt, with <code>mcause = 11</code> and <code>mepc</code> = the <code>ecall</code> itself, so the handler has to add 4 to <code>mepc</code>. An interrupt in the same cycle wins. <code>wfi</code> (<code>0x10500073</code>) decodes as a nop.</li>
+      <li>A write to <code>TXDATA</code> while <code>busy = 1</code> is dropped without any flag. <code>uart_putc</code> polls STATUS first for this reason.</li>
+      <li>Reading <code>RXDATA</code> clears <code>rx_valid</code>, <code>ovr</code> and <code>ferr</code> through <code>io_re = mem_read ∧ a[31]</code>. <code>mem_read</code> is masked like the writes, so a cancelled or misaligned load does not consume the byte.</li>
+      <li>A store to the ROM range does nothing: <code>ram_we = mem_write ∧ is_ram</code>, and <code>is_ram</code> excludes both <code>a[31]</code> and <code>a[30]</code>.</li>
+      <li>The comments on <code>in_range</code> (<code>0x8000_0000..0x8000_000F</code>) and <code>sel_irq</code> (<code>0x8000000C</code>) in <code>mmio.vhd</code> are from the old single-page map. The decode is <code>addr[30:12] = 0</code>, a 4 KiB window with the device on <code>addr[11:8]</code>. Devices 5..15 read 0.</li>
+      <li>On the board, <code>fpga_top</code> inverts <code>hex_seg</code> (the DE10-Lite segments are active low), so software writes 1 to light a segment. <code>KEY(1)</code> goes to <code>gpio_in[20]</code> unchanged, so a press is a falling edge: use <code>FTSR</code>. <code>gpio_in</code> passes two synchroniser flops in <code>fpga_top</code> first; the simulation here starts at <code>cpu</code>.</li>
+      <li>Interrupts are only taken while EX holds a valid instruction (<code>irq ∧ valid_e</code>, <code>mtip ∧ valid_e</code>). After a flush the bubbles delay a pending interrupt by a cycle or two. If both are pending, mcause reports the external one.</li>
+      <li><code>mtime</code> is 64 bits read through two 32-bit loads. A carry between reading the low and high halves gives a torn value; read high, low, high again and retry if the high half changed.</li>
+      <li>A misaligned load or store only masks <code>reg_write_m</code>, <code>mem_write_m</code> and <code>mem_read_m</code>. It does not trap: <code>cpu</code> leaves <code>misaligned</code> open and never uses <code>illegal</code>, so both silently do nothing.</li>
+      <li><code>lw_stall</code> compares <code>rd_e</code> with <code>rs2_d</code> for every format, so an I-type instruction whose immediate bits 24:20 match the load's <code>rd</code> stalls one cycle for nothing.</li>
+    </ul>
+  </section>
+</div>
+
+<script src="schematic.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+<script src="rtl.js"></script>
+</body>
+</html>

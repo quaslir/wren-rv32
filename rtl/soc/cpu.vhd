@@ -15,7 +15,8 @@ entity cpu is
         gpio_out : out std_logic_vector(31 downto 0);
         gpio_oe  : out std_logic_vector(31 downto 0);
         uart_rx  : in  std_logic                     := '1';
-        uart_tx  : out std_logic
+        uart_tx  : out std_logic;
+        hex_seg: out std_logic_vector(47 downto 0)
     );
 end entity cpu;
 
@@ -127,7 +128,8 @@ begin
             gpio_oe  => gpio_oe,
             gpio_out => gpio_out,
             irq      => irq,
-            mtip     => mtip
+            mtip     => mtip,
+            hex_seg => hex_seg
         );
 
     is_io  <= alu_result(31);

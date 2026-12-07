@@ -81,7 +81,7 @@ rom_loop:
     sw t0, 0(a3)
     li a3, 0xC0000100
     sw t0, 0(a3)
-    li a3, 0x80000100
+    li a3, 0x80000500
     sw t0, 0(a3)
     sh t0, 4(a3)
     sb t0, 6(a3)
@@ -105,7 +105,7 @@ rom_loop:
     li a3, 0xC0000100
     lw t1, 0(a3)
     bnez t1, fail
-    li a3, 0x80000100
+    li a3, 0x80000500
     lw t1, 0(a3)
     bnez t1, fail
     li a3, 0x80001004

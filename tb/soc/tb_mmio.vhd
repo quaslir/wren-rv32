@@ -38,6 +38,7 @@ architecture sim of tb_mmio is
     signal irq      : std_logic;
     signal mtip     : std_logic;
     signal uart_tx  : std_logic;
+    signal hex_seg  : std_logic_vector(47 downto 0);
     signal done     : boolean := false;
 
     type cov_id is (
@@ -91,7 +92,8 @@ begin
             gpio_out => gpio_out,
             gpio_oe  => gpio_oe,
             irq      => irq,
-            mtip     => mtip
+            mtip     => mtip,
+            hex_seg  => hex_seg
         );
 
     stim : process
@@ -102,6 +104,7 @@ begin
         variable errors, checks, cycles : natural := 0;
 
         variable g_odr, g_dir, g_imr, g_rtsr, g_ftsr, g_pr, g_prev : word := ZERO;
+        variable h_seg : std_logic_vector(47 downto 0) := (others => '0');
         variable q_en : std_logic_vector(2 downto 0) := "000";
         variable q_soft : std_logic := '0';
         variable t_time : unsigned(63 downto 0) := (others => '0');
@@ -210,6 +213,12 @@ begin
                         when 9 => return g_pr;
                         when others => return ZERO;
                     end case;
+                when 1 =>
+                    case rg is
+                        when 0 => return h_seg(31 downto 0);
+                        when 1 => return x"0000" & h_seg(47 downto 32);
+                        when others => return ZERO;
+                    end case;
                 when 2 =>
                     case rg is
                         when 1 => return (31 downto 4 => '0') & x.ferr & x.ovr & x.valid & busy;
@@ -251,7 +260,8 @@ begin
 
         procedure check_ports(tag : string) is
         begin
-            checks := checks + 5;
+            checks := checks + 6;
+            if hex_seg /= h_seg then fail(tag & " hex_seg got=0x" & to_hstring(hex_seg) & " expected=0x" & to_hstring(h_seg)); end if;
             if irq /= m_irq(rx.valid) then fail(tag & " irq got=" & std_logic'image(irq) & " expected=" & std_logic'image(m_irq(rx.valid))); end if;
             if mtip /= m_mtip then fail(tag & " mtip got=" & std_logic'image(mtip) & " expected=" & std_logic'image(m_mtip)); end if;
             if gpio_out /= g_odr then fail(tag & " gpio_out got=0x" & to_hstring(gpio_out) & " expected=0x" & to_hstring(g_odr)); end if;
@@ -365,6 +375,7 @@ begin
                     when 2 => cov(WR_UART) := cov(WR_UART) + 1;
                     when 3 => cov(WR_TIMER) := cov(WR_TIMER) + 1;
                     when 4 => cov(WR_IRQC) := cov(WR_IRQC) + 1;
+                    when 1 => null;
                     when others => cov(WR_UNUSED_DEV) := cov(WR_UNUSED_DEV) + 1;
                 end case;
                 if (dv = 0 and rg > 9) or (dv = 2 and rg > 3) or (dv = 3 and rg > 3) or (dv = 4 and rg > 2) then
@@ -406,6 +417,7 @@ begin
                 if snd_active then cov(RST_RX_FRAME) := cov(RST_RX_FRAME) + 1; end if;
                 if tx_busy_n > 0 then cov(RST_TX_BUSY) := cov(RST_TX_BUSY) + 1; end if;
                 g_odr := ZERO; g_dir := ZERO; g_imr := ZERO; g_rtsr := ZERO; g_ftsr := ZERO; g_pr := ZERO;
+                h_seg := (others => '0');
                 q_en := "000"; q_soft := '0';
                 t_time := (others => '0'); t_cmp := (others => '1');
                 u_div := DIV_RESET;
@@ -435,6 +447,12 @@ begin
                     g_pr := (g_pr and not clr) or ev;
                 else
                     g_pr := g_pr or ev;
+                end if;
+
+                if dv = 1 and wr and rg = 0 then
+                    h_seg(31 downto 0) := (h_seg(31 downto 0) and not m) or (d and m);
+                elsif dv = 1 and wr and rg = 1 then
+                    h_seg(47 downto 32) := (h_seg(47 downto 32) and not m(15 downto 0)) or (d(15 downto 0) and m(15 downto 0));
                 end if;
 
                 if dv = 4 and wr and b(0) = '1' then
@@ -720,7 +738,8 @@ begin
             end case;
             dsel := rnd(20);
             case dsel is
-                when 0 to 5   => v_a := io(0, 4 * (rnd(16)));
+                when 0 to 4   => v_a := io(0, 4 * (rnd(16)));
+                when 5        => v_a := io(1, 4 * (rnd(4)));
                 when 6 to 10  => v_a := io(2, 4 * (rnd(5)));
                 when 11 to 12 => v_a := io(3, 4 * (rnd(5)));
                 when 13 to 16 => v_a := io(4, 4 * (rnd(4)));
