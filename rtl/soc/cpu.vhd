@@ -2,7 +2,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 entity cpu is
     generic(
-        INIT_FILE : string                        := "sw/main.hex";
+        INIT_FILE : string                        := "sw/fixtures/main.hex";
         MEM_DEPTH : positive                      := 8192;
         CLK_HZ    : positive                      := 40_000_000;
         BAUD      : positive                      := 115_200;

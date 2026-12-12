@@ -74,7 +74,7 @@ for tb in $(grep -hoP '^entity\s+\K\w+' tb/*/*.vhd); do
 done
 
 if grep -qP '^entity\s+tb_cpu_prog\b' tb/*/*.vhd; then
-    run tb_cpu_prog tb_cpu_prog_main -gPROG=sw/main.hex -gEXPECTED=6765
+    run tb_cpu_prog tb_cpu_prog_main -gPROG=sw/fixtures/main.hex -gEXPECTED=6765
 fi
 
 run tb_gpio tb_gpio_s2 -gSEED1=101 -gSEED2=7
@@ -95,6 +95,7 @@ elif command -v riscv64-elf-gcc > /dev/null || command -v riscv64-unknown-elf-gc
     [ -x scripts/rom_test.sh ] && program rom scripts/rom_test.sh
     [ -x scripts/boot_rom.sh ] && program boot_rom_pkg scripts/boot_rom.sh --check
     [ -x scripts/sys.sh ]   && program sys   scripts/sys.sh
+    [ -x scripts/sw_tests.sh ] && program sw_tests scripts/sw_tests.sh
     [ -x scripts/riscv_tests.sh ] && [ "${NO_RISCV_TESTS:-0}" != "1" ] && program rv32ui scripts/riscv_tests.sh
 else
     echo "SKIP  C programs (no riscv64-elf-gcc / riscv64-unknown-elf-gcc)"

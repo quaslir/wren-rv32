@@ -4,7 +4,7 @@ use ieee.numeric_std.all;
 
 entity tb_cpu_reset_pc is
     generic(
-        PROG       : string   := "sw/reset_pc.hex";
+        PROG       : string   := "sw/fixtures/reset_pc.hex";
         EXPECTED   : integer  := 6765;
         MAX_CYCLES : positive := 2000
     );

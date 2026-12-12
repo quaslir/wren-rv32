@@ -8,7 +8,7 @@ use ieee.math_real.all;
 entity ram is
     generic(
         DEPTH     : positive := 64;
-        INIT_FILE : string   := "sw/main.hex"
+        INIT_FILE : string   := "sw/fixtures/main.hex"
     );
     port(
         clk    : in  std_logic;

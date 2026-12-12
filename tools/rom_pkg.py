@@ -1,7 +1,7 @@
 import hashlib
 import sys
 
-SOURCES = ["sw/boot/boot.c", "sw/boot/start.S", "sw/boot/rom.ld", "sw/wren.h", "scripts/boot.sh"]
+SOURCES = ["sw/boot/boot.c", "sw/boot/start.S", "sw/boot/rom.ld", "sw/include/wren.h", "scripts/boot.sh"]
 
 
 def src_hash(ram_words, rom_words):

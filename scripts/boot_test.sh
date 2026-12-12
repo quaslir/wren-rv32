@@ -6,7 +6,7 @@ MEM_WORDS="${MEM_WORDS:-1024}"
 ROM_WORDS="${ROM_WORDS:-256}"
 MODES="${MODES:-0 1 2}"
 OUT=build/boot_sim CFLAGS="-DUART_SET_DIV=$DIV -DBOOT_TIMEOUT=5000" RAM_WORDS="$MEM_WORDS" ROM_WORDS="$ROM_WORDS" scripts/boot.sh
-CFLAGS="-DUART_SET_DIV=$DIV" NO_SIM=1 EXPECTED=0 MEM_WORDS="$MEM_WORDS" OUT=build/boot_img scripts/ctest.sh sw/uart.c > build/boot_sim/img.log 2>&1 \
+CFLAGS="-DUART_SET_DIV=$DIV" NO_SIM=1 EXPECTED=0 MEM_WORDS="$MEM_WORDS" OUT=build/boot_img scripts/ctest.sh sw/apps/uart.c > build/boot_sim/img.log 2>&1 \
     || { cat build/boot_sim/img.log; exit 1; }
 W=build/boot_sim/ghdl
 rm -rf "$W" && mkdir -p "$W"

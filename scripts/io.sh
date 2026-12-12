@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
  
-SRC="${1:-sw/io.c}"
+SRC="${1:-sw/apps/io.c}"
 NAME="$(basename "${SRC%.*}")"
 OUT="build/$NAME"
 MEM_WORDS="${MEM_WORDS:-1024}"

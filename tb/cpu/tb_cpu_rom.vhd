@@ -4,7 +4,7 @@ use ieee.numeric_std.all;
 
 entity tb_cpu_rom is
     generic(
-        PROG       : string   := "sw/main.hex";
+        PROG       : string   := "sw/fixtures/main.hex";
         EXPECTED   : integer  := -1717986780;
         MAX_CYCLES : positive := 2000
     );

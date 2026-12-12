@@ -1,5 +1,5 @@
 # Convenience targets. The real work is in scripts/ and tools/.
-.PHONY: help explore explore-full explorer-html status status-v status-run status-quick test
+.PHONY: help explore explore-full explorer-html status status-v status-run status-quick test sw-test sw-clean
 
 help:
 	@echo "make explore        open the Signal Explorer (live RTL, http://127.0.0.1:8730)"
@@ -10,6 +10,8 @@ help:
 	@echo "make status-run     run all tests (scripts/run_tests.sh), then show status"
 	@echo "make status-quick   run testbenches only (NO_PROGRAMS=1), then show status"
 	@echo "make test           scripts/run_tests.sh"
+	@echo "make sw-test        self-checking asm + C tests on the CPU (T=filter, e.g. T=alu)"
+	@echo "make sw-clean       remove build/sw_tests"
 
 explore:
 	@python3 tools/explorer/serve.py
@@ -34,3 +36,9 @@ status-quick:
 
 test:
 	@scripts/run_tests.sh
+
+sw-test:
+	@scripts/sw_tests.sh $(T)
+
+sw-clean:
+	@rm -rf build/sw_tests

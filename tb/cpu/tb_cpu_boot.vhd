@@ -7,7 +7,7 @@ use ieee.std_logic_textio.all;
 entity tb_cpu_boot is
     generic(
         IMAGE      : string   := "build/boot_img/uart.hex";
-        RAM_INIT   : string   := "sw/main.hex";
+        RAM_INIT   : string   := "sw/fixtures/main.hex";
         MODE       : natural  := 0;
         DIV        : positive := 32;
         MEM_DEPTH  : positive := 1024;

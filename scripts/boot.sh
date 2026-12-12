@@ -22,7 +22,7 @@ RAM_BYTES=$((RAM_WORDS * 4))
 mkdir -p "$OUT"
 "${CROSS}gcc" "${ARCH[@]}" "${EXTRA[@]}" -Os -ffreestanding -fno-builtin -fno-delete-null-pointer-checks \
     -fno-tree-loop-distribute-patterns -Wall -Wextra -nostdlib -nostartfiles \
-    -DRAM_BYTES="${RAM_BYTES}u" -DBOOT_STACK_TOP="$RAM_BYTES" $CFLAGS -Isw \
+    -DRAM_BYTES="${RAM_BYTES}u" -DBOOT_STACK_TOP="$RAM_BYTES" $CFLAGS -Isw/include \
     -Wl,--defsym=ROM_BYTES="$ROM_BYTES" -T sw/boot/rom.ld \
     sw/boot/start.S sw/boot/boot.c -lgcc -o "$OUT/boot.elf"
 "${CROSS}objdump" -d "$OUT/boot.elf" > "$OUT/boot.dis"

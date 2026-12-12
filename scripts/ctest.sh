@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
  
-SRC="${1:-sw/ctest.c}"
+SRC="${1:-sw/tests/c/ctest.c}"
 NAME="$(basename "${SRC%.*}")"
 OUT="${OUT:-build/$NAME}"
 MEM_WORDS="${MEM_WORDS:-1024}"
@@ -73,7 +73,7 @@ echo "unified memory: $MEM_BYTES bytes (MEM_WORDS=$MEM_WORDS), code+data from 0,
  
 step "compile ($CC $OPT)"
 "$CC" "${ARCH[@]}" "$OPT" $CFLAGS -ffreestanding -fno-builtin -fno-jump-tables \
-    -fno-tree-loop-distribute-patterns -fstack-usage -Wall -Wextra \
+    -fno-tree-loop-distribute-patterns -fstack-usage -Wall -Wextra -Isw/include \
     -nostdlib -nostartfiles -T "$OUT/link.ld" \
     "$OUT/start.s" "$SRC" -lgcc -o "$OUT/$NAME.elf"
 mv -f ./*.su "$OUT/" 2>/dev/null || true
@@ -123,7 +123,7 @@ else
 int wren_main(void);
 int main(void) { printf("%d\n", wren_main()); return 0; }
 EOF
-    cc -O1 -Dmain=wren_main -w -c -o "$OUT/host_$NAME.o" "$SRC"
+    cc -O1 -Isw/include -Dmain=wren_main -w -c -o "$OUT/host_$NAME.o" "$SRC"
     cc -O1 -w -o "$OUT/host_$NAME" "$OUT/host_$NAME.o" "$OUT/host_main.c"
     EXPECTED="$("$OUT/host_$NAME")"
     echo "EXPECTED = $EXPECTED (0x$(printf '%08X' "$EXPECTED"))"

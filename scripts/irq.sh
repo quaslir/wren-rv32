@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SRC=${1:-sw/irq.c}
+SRC=${1:-sw/tests/periph/irq.c}
 MEM_WORDS=${MEM_WORDS:-1024}
 N_RUNS=${N_RUNS:-3}
 NAME=$(basename "$SRC" .c)
@@ -42,7 +42,7 @@ EOF
 
 echo "== compile ($CROSS-gcc -O1, rv32i_zicsr)"
 $CROSS-gcc -march=rv32i_zicsr -mabi=ilp32 -O1 -fno-jump-tables -fno-tree-loop-distribute-patterns \
-    -ffreestanding -nostdlib -nostartfiles -T "$OUT/link.ld" \
+    -ffreestanding -nostdlib -nostartfiles -Isw/include -T "$OUT/link.ld" \
     -o "$OUT/$NAME.elf" "$OUT/start.s" "$SRC" -lgcc
 
 echo "== check: only supported instructions"
@@ -79,7 +79,7 @@ print(sys.argv[2], '(%d words)' % (len(data) // 4))
 EOF
 
 echo "== expected result (host gcc)"
-gcc -DHOST -O1 -o "$OUT/${NAME}_host" -x c - <<EOF
+gcc -DHOST -O1 -I"$PWD/sw/include" -o "$OUT/${NAME}_host" -x c - <<EOF
 #include <stdio.h>
 #define main wren_main
 #include "$PWD/$SRC"

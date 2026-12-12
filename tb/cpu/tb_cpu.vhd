@@ -3,7 +3,7 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 entity tb_cpu_prog is
     generic(
-        PROG          : string   := "sw/main.hex";
+        PROG          : string   := "sw/fixtures/main.hex";
         EXPECTED      : integer  := 6765;
         MEM_DEPTH     : positive := 64;
         MAX_CYCLES    : positive := 400000;

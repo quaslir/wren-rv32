@@ -1,3 +1,4 @@
+/* wren-test: expect=host  (result is a hash; the expected value comes from a host build) */
 #include <stdint.h>
  
 #define NOINLINE __attribute__((noipa))

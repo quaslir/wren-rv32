@@ -102,9 +102,9 @@ The interrupt flag is set on a rising edge of the button and stays set until the
 | Random programs (`tb_core`), no interrupts | CPI 1.32 |
 | Random programs (`tb_core`), ~1 interrupt per 50 instructions | CPI 1.38 |
 | Random programs, no branches (`STAGE=3`) | CPI 1.05 (load-use only) |
-| `sw/ctest.c` (sorting, division, recursion, byte/half accesses) | 12 247 cycles, result `2111261659` |
-| `sw/io.c` | switches → Fibonacci on HEX, worst response 358 cycles |
-| `sw/irq.c` with random button presses | 160–169 presses + 10 software interrupts, all taken |
+| `sw/tests/c/ctest.c` (sorting, division, recursion, byte/half accesses) | 12 247 cycles, result `2111261659` |
+| `sw/apps/io.c` | switches → Fibonacci on HEX, worst response 358 cycles |
+| `sw/tests/periph/irq.c` with random button presses | 160–169 presses + 10 software interrupts, all taken |
 
 Fmax and resource usage on the MAX 10: to be measured.
 
@@ -119,11 +119,18 @@ wren-rv32/
 │   ├── soc/      gpio, hex, irqc, mmio, ram, timer, uart
 │   ├── cpu/      whole-system testbenches (tb_cpu_prog, tb_cpu_io, tb_cpu_irq, tb_cpu_boot, ...)
 │   └── data/     *.hex test fixtures
-├── sw/           programs: main.s, ctest.c, io.c, irq.c, wren.h
+├── sw/           software (see sw/README.md)
+│   ├── include/  wren.h, wren_csr.h, test headers
+│   ├── lib/      crt0.S, link.ld, mem.c
+│   ├── boot/     UART boot loader (ROM)
+│   ├── apps/     io.c, uart.c, uart_echo.c
+│   ├── tests/    isa/ (asm), c/, periph/, system/
+│   └── fixtures/ pre-built hex images for testbenches
 ├── docs/         pipeline.svg
 ├── quartus/      Quartus project (.qpf/.qsf)
 ├── scripts/      build and test scripts, run from the repository root
 │   ├── run_tests.sh  runs every testbench
+│   ├── sw_tests.sh   self-checking asm + C tests from sw/tests/isa and sw/tests/c
 │   ├── ctest.sh      compiles a C program, runs it on the CPU, compares with the host result
 │   ├── io.sh         io.c + tb_cpu_io
 │   ├── irq.sh        irq.c + tb_cpu_prog + tb_cpu_irq with random button presses
@@ -138,7 +145,8 @@ Requirements: GHDL ≥ 4.1 (`--std=08`), `riscv64-elf-gcc` (or `riscv64-unknown-
 
 ```bash
 scripts/run_tests.sh        # every testbench
-scripts/ctest.sh            # sw/ctest.c on the CPU
+scripts/sw_tests.sh         # self-checking asm + C tests (sw/tests/isa, sw/tests/c)
+scripts/ctest.sh            # sw/tests/c/ctest.c on the CPU
 scripts/io.sh               # memory-mapped I/O
 scripts/irq.sh              # interrupts: software, then random button presses with 3 seeds
 

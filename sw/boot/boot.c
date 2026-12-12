@@ -1,4 +1,4 @@
-#include "../wren.h"
+#include "wren.h"
 #include <stdint.h>
 #ifndef BOOT_TIMEOUT
 #define BOOT_TIMEOUT WREN_CLK_HZ

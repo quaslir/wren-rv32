@@ -54,12 +54,12 @@ EOF
 
 build_c() {
     local name=$1
-    $CROSS-gcc $CFLAGS -Isw -T "$OUT/link.ld" -o "$OUT/$name.elf" "$OUT/start.s" "sw/$name.c" -lgcc
+    $CROSS-gcc $CFLAGS -Isw/include -T "$OUT/link.ld" -o "$OUT/$name.elf" "$OUT/start.s" "sw/tests/system/$name.c" -lgcc
     to_hex "$OUT/$name"
-    gcc -DHOST -O1 -o "$OUT/${name}_host" -x c - <<EOF
+    gcc -DHOST -O1 -I"$PWD/sw/include" -o "$OUT/${name}_host" -x c - <<EOF
 #include <stdio.h>
 #define main wren_main
-#include "$PWD/sw/$name.c"
+#include "$PWD/sw/tests/system/$name.c"
 #undef main
 int main(void) { printf("%d\n", wren_main()); return 0; }
 EOF
@@ -68,11 +68,11 @@ EOF
 
 build_s() {
     local name=$1
-    $CROSS-gcc $CFLAGS -T "$OUT/link.ld" -o "$OUT/$name.elf" "sw/$name.S"
+    $CROSS-gcc $CFLAGS -T "$OUT/link.ld" -o "$OUT/$name.elf" "sw/tests/system/$name.S"
     to_hex "$OUT/$name"
 }
 
-$CROSS-gcc -march=rv32i -mabi=ilp32 -c -o "$OUT/rom_exec.o" sw/rom_exec.S
+$CROSS-gcc -march=rv32i -mabi=ilp32 -c -o "$OUT/rom_exec.o" sw/tests/system/rom_exec.S
 $CROSS-objcopy -O binary -j .text "$OUT/rom_exec.o" "$OUT/rom_exec.bin"
 python3 - "$OUT/rom_pattern.hex" "$OUT/rom_exec.bin" <<'EOF'
 import sys
